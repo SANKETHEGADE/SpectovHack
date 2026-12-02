@@ -12,13 +12,14 @@ Conventional AI memory systems follow `Store -> Retrieve -> Generate`, blindly a
 flowchart LR
     U["Plain-English Input"] --> P["Gemini Flash Parser<br/>(Strict JSON + Retry)"]
     P -->|Fallback on error / no key| R["Regex & Rule Extractor"]
-    P --> E["MemoryMesh Core Engine<br/>(ADD / REINFORCE / REPLACE / MODIFY / COEXIST / REJECT)"]
+    P --> E["MemoryMesh Core Engine<br/>(Tier 1: Temporal & Authority Rules)"]
     R --> E
-    E <-->|Ambiguous Conflict| A["Gemini Second Opinion<br/>(Rules Override if Invalid)"]
+    E <-->|Ambiguous Conflict| ML["Trained Local ML Classifier<br/>(Tier 2: scikit-learn LogisticRegression)"]
+    ML <-->|With API Key| A["Gemini Flash Second Opinion<br/>(Tier 3: LLM Reasoning)"]
     E --> C["Dependency Cascade<br/>(stale_risk propagation)"]
     E --> DB["SQLite Store<br/>(memories, edges, decisions, provenance)"]
-    DB --> API["FastAPI Backend<br/>(/memory, /graph, /as_of, /retrieve, /decisions)"]
-    API --> UI["React + React Flow UI<br/>(Live Graph, Time-Travel Slider, Decision Cards)"]
+    DB --> API["FastAPI Backend<br/>(/memory, /graph, /as_of, /retrieve, /context-pack, /evaluate, /model-info)"]
+    API --> UI["React + React Flow UI<br/>(Live Graph, Time-Travel Slider, Agent Context, Benchmark)"]
 ```
 
 ---
@@ -35,7 +36,11 @@ flowchart LR
 - **Transitive Dependency Cascade (`stale_risk`)**: Updating or modifying an upstream memory automatically flags downstream `DEPENDS_ON` memories with `stale_risk = True`.
 - **Temporal Reasoning (`as_of`)**: Reconstruct exact truth and graph states at any historical date (`YYYY-MM-DD`).
 - **Context-Aware Ranked Retrieval (`retrieve`)**: Ranks memories by lexical relevance, context match (`exact > global > mismatch`), confidence, recency, and stale-risk penalty.
-- **Resilient Gemini Flash Integration**: Strict JSON schema parsing + corrective retries + deterministic regex/rule fallback; LLM second-opinion for ambiguous conflicts with guaranteed rule-engine override on invalid/failed calls.
+- **3-Tier Hybrid AI Architecture (Rules + Trained Local ML + Gemini Flash)**:
+  - *Tier 1*: Fast deterministic temporal, context, and authority rules (`engine.py`).
+  - *Tier 2*: Locally trained `scikit-learn` (`StandardScaler + LogisticRegression`) conflict classifier (`conflict_classifier.py`) using 14 engineered temporal, confidence, context, and character TF-IDF / sequence-similarity features (270 labeled conflict pairs, 80/20 split).
+  - *Tier 3*: Gemini Flash strict JSON parser & LLM second opinion (`llm_parser.py`, `conflict_advisor.py`) with automatic fallback to Tiers 1–2 if offline or invalid.
+- **Grounded Agent Context Pack (`/context-pack`)**: Emits an LLM-ready prompt context block with provenance citations, `stale_risk` warnings, and explicitly excluded historical/rejected claims.
 - **SQLite Persistence & Audit Log**: Survives restarts (`memorymesh.db`) with per-memory provenance history.
 
 ---
@@ -57,11 +62,12 @@ Comparison between a naive append-only `Store -> Retrieve` baseline and `MemoryM
 
 ## Project Structure
 
-- `engine.py` — Pure Python stdlib core (`Memory`, `MemoryMesh`, conflict rules, cascade, `as_of`, `retrieve`, `graph`)
+- `engine.py` — Pure Python stdlib core (`Memory`, `MemoryMesh`, conflict rules, cascade, `as_of`, `retrieve`, `build_context_pack`, `graph`)
+- `conflict_classifier.py` — Locally trained scikit-learn conflict classifier (`models/conflict_classifier.joblib`)
 - `llm_parser.py` — Gemini Flash strict JSON parser with retry + regex/rule fallback
 - `conflict_advisor.py` — Gemini Flash ambiguous-conflict second opinion with rule override
 - `db.py` — SQLite persistence (`SQLiteMemoryStore`)
-- `app.py` — FastAPI REST API (`POST /memory`, `GET /graph`, `GET /as_of`, `GET /retrieve`, `GET /decisions`, `GET /memory/{id}/provenance`, `POST /seed`, `POST /reset`)
+- `app.py` — FastAPI REST API (`POST /memory`, `GET /graph`, `GET /as_of`, `GET /retrieve`, `GET /context-pack`, `GET /decisions`, `GET /evaluate`, `GET /model-info`, `POST /seed`, `POST /reset`)
 - `seed_demo.py` & `demo.py` — Deterministic scripted scenarios (`Replace`, `Coexist`, `Reject`, `Modify`, `Cascade`, `Reinforce`)
 - `frontend/` — React + Vite + React Flow visualization UI
 - `eval/evaluate.py` — 30-case benchmark comparing Naive baseline vs MemoryMesh

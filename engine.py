@@ -13,6 +13,7 @@ Implements:
 from __future__ import annotations
 
 import datetime as dt
+import difflib
 import re
 from collections import deque
 from dataclasses import asdict, dataclass, field
@@ -71,6 +72,51 @@ def _default_confidence_for_source(source: str, explicit_confidence: float | Non
 
 def _tokenize(text: str) -> set[str]:
     return set(re.findall(r"[a-z0-9]+", (text or "").lower()))
+
+
+_VALUE_SYNONYMS: dict[str, str] = {
+    "postgres": "postgresql",
+    "k8s": "kubernetes",
+    "nodejs": "node",
+    "node.js": "node",
+    "js": "javascript",
+    "ts": "typescript",
+}
+
+_QUERY_EXPANSIONS: dict[str, set[str]] = {
+    "db": {"database", "postgresql", "postgres", "mysql", "sqlite", "redis", "mongo"},
+    "database": {"db", "sql", "postgresql", "postgres", "mysql", "sqlite", "redis"},
+    "postgres": {"postgresql", "database", "db"},
+    "postgresql": {"postgres", "database", "db"},
+    "runtime": {"python", "node", "java", "go", "rust", "version"},
+    "language": {"python", "node", "java", "go", "rust", "version"},
+    "k8s": {"kubernetes", "cluster", "ingress"},
+    "kubernetes": {"k8s", "cluster", "ingress"},
+    "auth": {"authentication", "oauth2", "jwt", "saml", "oidc", "login"},
+    "env": {"environment", "context", "production", "staging"},
+}
+
+
+def _canonical_value_form(text: str) -> str:
+    norm = _normalize_key(text)
+    tokens = []
+    for tok in norm.split():
+        # Normalize version prefix like v3.10 -> 3.10
+        if re.match(r"^v\d+(?:\.\d+)*$", tok):
+            tok = tok[1:]
+        tok = _VALUE_SYNONYMS.get(tok, tok)
+        tokens.append(tok)
+    return " ".join(tokens)
+
+
+def _expand_tokens(tokens: set[str]) -> set[str]:
+    expanded = set(tokens)
+    for tok in tokens:
+        if tok in _QUERY_EXPANSIONS:
+            expanded.update(_QUERY_EXPANSIONS[tok])
+        if tok in _VALUE_SYNONYMS:
+            expanded.add(_VALUE_SYNONYMS[tok])
+    return expanded
 
 
 @dataclass
@@ -284,7 +330,7 @@ class MemoryMesh:
 
     @staticmethod
     def _values_equivalent(val_a: str, val_b: str) -> bool:
-        return _normalize_key(val_a) == _normalize_key(val_b)
+        return _canonical_value_form(val_a) == _canonical_value_form(val_b)
 
     @staticmethod
     def _is_partial_refinement(old_value: str, new_value: str) -> bool:
@@ -774,6 +820,7 @@ class MemoryMesh:
             return []
 
         q_tokens = _tokenize(query)
+        q_expanded = _expand_tokens(q_tokens)
         q_norm = _normalize_key(query)
 
         dates = sorted(dt.date.fromisoformat(m.valid_from) for m in candidates)
@@ -783,17 +830,30 @@ class MemoryMesh:
         scored: list[dict[str, Any]] = []
         for mem in candidates:
             doc_text = f"{mem.subject} {mem.attribute.replace('_', ' ')} {mem.value} {mem.context} {' '.join(mem.depends_on)}"
-            doc_tokens = _tokenize(doc_text)
+            doc_tokens = _expand_tokens(_tokenize(doc_text))
 
             if q_tokens:
-                overlap = len(q_tokens & doc_tokens) / len(q_tokens)
+                exact_overlap = len(q_tokens & doc_tokens) / len(q_tokens)
+                expanded_overlap = len(q_expanded & doc_tokens) / max(1, len(q_expanded))
+                fuzzy_best = max(
+                    (
+                        difflib.SequenceMatcher(None, qt, dt_tok).ratio()
+                        for qt in q_tokens
+                        for dt_tok in doc_tokens
+                    ),
+                    default=0.0,
+                )
+                fuzzy_bonus = 0.15 if fuzzy_best >= 0.84 and exact_overlap == 0.0 else 0.0
                 subj_bonus = 0.25 if _normalize_key(mem.subject) in q_norm else 0.0
                 attr_bonus = 0.15 if _normalize_key(mem.attribute.replace("_", " ")) in q_norm else 0.0
-                relevance = min(1.0, overlap * 0.75 + subj_bonus + attr_bonus)
+                relevance = min(
+                    1.0,
+                    max(exact_overlap * 0.75, expanded_overlap * 0.65) + fuzzy_bonus + subj_bonus + attr_bonus,
+                )
             else:
                 relevance = 0.5
 
-            if q_tokens and relevance == 0.0:
+            if q_tokens and relevance < 0.08:
                 continue
 
             mem_ctx = _normalize_key(mem.context)
@@ -839,6 +899,79 @@ class MemoryMesh:
 
         scored.sort(key=lambda item: (item["score"], item["memory"]["confidence"], item["memory"]["valid_from"]), reverse=True)
         return scored[: max(1, limit)]
+
+    def build_context_pack(
+        self,
+        query: str,
+        *,
+        context: str | None = None,
+        date: str | dt.date | None = None,
+        limit: int = 5,
+    ) -> dict[str, Any]:
+        """Build a grounded, conflict-filtered LLM prompt context block with provenance citations."""
+        target_date = _normalize_date(date) if date is not None else None
+        hits = self.retrieve(query, context=context, date=target_date, limit=limit)
+
+        matched_subjects = {_normalize_key(h["memory"]["subject"]) for h in hits}
+        excluded: list[dict[str, Any]] = []
+        for mem in self.memories.values():
+            if _normalize_key(mem.subject) in matched_subjects and mem.status in ("historical", "rejected"):
+                excluded.append(
+                    {
+                        "id": mem.id,
+                        "subject": mem.subject,
+                        "attribute": mem.attribute,
+                        "value": mem.value,
+                        "status": mem.status,
+                        "valid_from": mem.valid_from,
+                        "valid_to": mem.valid_to,
+                    }
+                )
+
+        stale_warnings = [
+            f"{h['memory']['id']} ({h['memory']['subject']}.{h['memory']['attribute']}) has stale_risk=True due to an upstream dependency change."
+            for h in hits
+            if h["memory"].get("stale_risk")
+        ]
+
+        lines = [
+            f"### MemoryMesh Grounded Context (query={query!r}, context={context or 'any'}, as_of={target_date or 'current'})",
+            "Active Verified Facts:",
+        ]
+        if hits:
+            for h in hits:
+                m = h["memory"]
+                stale_note = " [STALE_RISK]" if m.get("stale_risk") else ""
+                lines.append(
+                    f"- [{m['id']} | score={h['score']:.2f} | conf={int(round(m['confidence'] * 100))}% | "
+                    f"ctx={m['context']} | src={m['source']} | since={m['valid_from']}{stale_note}] "
+                    f"{m['subject']}.{m['attribute']} = {m['value']}"
+                )
+        else:
+            lines.append("- (No active matching memories)")
+
+        if stale_warnings:
+            lines.append("\nStale Dependency Warnings:")
+            for w in stale_warnings:
+                lines.append(f"- {w}")
+
+        if excluded:
+            lines.append("\nExcluded Historical / Rejected Claims (do NOT treat as current truth):")
+            for ex in excluded[:6]:
+                lines.append(
+                    f"- [{ex['id']} | {ex['status'].upper()} | {ex['valid_from']}..{ex['valid_to'] or 'rejected'}] "
+                    f"{ex['subject']}.{ex['attribute']} = {ex['value']}"
+                )
+
+        return {
+            "query": query,
+            "context": context,
+            "as_of": target_date,
+            "facts": hits,
+            "stale_risk_warnings": stale_warnings,
+            "excluded_conflicts": excluded[:6],
+            "prompt_block": "\n".join(lines),
+        }
 
     def graph(self, *, as_of: str | dt.date | None = None) -> dict[str, Any]:
         """Export nodes and edges for visualization, optionally snapped to an `as_of` date."""

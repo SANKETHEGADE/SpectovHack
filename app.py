@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from conflict_advisor import ConflictAdvisor
+from conflict_classifier import LocalConflictClassifier
 from db import DEFAULT_DB_PATH, SQLiteMemoryStore
 from engine import MemoryMesh
 from eval.evaluate import run_evaluation
@@ -45,6 +46,7 @@ def create_app(
     db_path: str | Path = DEFAULT_DB_PATH,
     parser: GeminiMemoryParser | None = None,
     advisor: ConflictAdvisor | None = None,
+    ml_classifier: LocalConflictClassifier | None = None,
 ) -> FastAPI:
     """Create a configured FastAPI application instance."""
     app = FastAPI(
@@ -65,23 +67,40 @@ def create_app(
     mesh: MemoryMesh = store.load_mesh()
     llm_parser = parser or GeminiMemoryParser()
     llm_advisor = advisor or ConflictAdvisor()
+    local_ml = ml_classifier or LocalConflictClassifier()
 
     app.state.store = store
     app.state.mesh = mesh
+    app.state.ml_classifier = local_ml
 
-    def _second_opinion_hook(
-        incoming: dict[str, Any],
-        existing: list[dict[str, Any]],
-        rule_action: str,
-        rule_reason: str,
-    ) -> tuple[str, str, str]:
-        result = llm_advisor.advise(
-            incoming,
-            existing,
-            rule_action=rule_action,  # type: ignore[arg-type]
-            rule_reason=rule_reason,
-        )
-        return result.action, result.reason, result.decided_by
+    def _make_second_opinion_hook(*, allow_llm: bool) -> Any:
+        def _hook(
+            incoming: dict[str, Any],
+            existing: list[dict[str, Any]],
+            rule_action: str,
+            rule_reason: str,
+        ) -> tuple[str, str, str]:
+            ml_pred = local_ml.predict(incoming, existing[-1]) if existing else None
+            ml_fallback_action = rule_action
+            ml_fallback_reason = rule_reason
+            ml_decider = "rules_override"
+            if ml_pred and ml_pred["probability"] >= 0.65:
+                ml_fallback_action = ml_pred["action"]
+                ml_fallback_reason = ml_pred["reason"]
+                ml_decider = "local_ml"
+
+            if allow_llm:
+                result = llm_advisor.advise(
+                    incoming,
+                    existing,
+                    rule_action=ml_fallback_action,  # type: ignore[arg-type]
+                    rule_reason=ml_fallback_reason,
+                )
+                if result.decided_by == "gemini":
+                    return result.action, result.reason, "gemini"
+            return ml_fallback_action, ml_fallback_reason, ml_decider
+
+        return _hook
 
     @app.get("/")
     def root() -> dict[str, Any]:
@@ -186,7 +205,7 @@ def create_app(
                 valid_from=eff_date,
                 depends_on=depends_on,
                 action_hint=payload.action_hint,
-                second_opinion_hook=_second_opinion_hook if payload.use_llm else None,
+                second_opinion_hook=_make_second_opinion_hook(allow_llm=payload.use_llm),
                 input_text=input_text,
                 parsed=parsed_dict,
                 extractor=extractor,
@@ -300,6 +319,28 @@ def create_app(
     @app.get("/evaluate")
     def evaluate_benchmark() -> dict[str, Any]:
         return run_evaluation()
+
+    @app.get("/model-info")
+    def model_info() -> dict[str, Any]:
+        return {
+            "architecture": "3-Tier Hybrid AI (Deterministic Rules -> Trained Local ML -> Gemini Flash)",
+            "local_ml_model": local_ml.metadata,
+            "llm_parser_model": llm_parser.model,
+            "llm_advisor_model": llm_advisor.model,
+        }
+
+    @app.get("/context-pack")
+    def get_context_pack(
+        query: str = Query(..., min_length=1),
+        context: str | None = Query(default=None),
+        date: str | None = Query(default=None),
+        limit: int = Query(default=5, ge=1, le=20),
+    ) -> dict[str, Any]:
+        current_mesh: MemoryMesh = app.state.mesh
+        try:
+            return current_mesh.build_context_pack(query, context=context, date=date, limit=limit)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     return app
 

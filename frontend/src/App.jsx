@@ -22,9 +22,11 @@ import {
 } from 'lucide-react';
 import MemoryNode from './components/MemoryNode';
 import {
+  fetchContextPack,
   fetchDecisions,
   fetchEvaluation,
   fetchGraph,
+  fetchModelInfo,
   postMemory,
   resetMesh,
   retrieveMemories,
@@ -130,7 +132,9 @@ export default function App() {
   const [retrieveQuery, setRetrieveQuery] = useState('Server A python version');
   const [retrieveContext, setRetrieveContext] = useState('production');
   const [retrieveResults, setRetrieveResults] = useState([]);
+  const [contextPack, setContextPack] = useState(null);
   const [evalReport, setEvalReport] = useState(null);
+  const [modelInfo, setModelInfo] = useState(null);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -186,6 +190,7 @@ export default function App() {
       setSelectedDate(null);
       setSelectedMemory(null);
       setRetrieveResults([]);
+      setContextPack(null);
       await resetMesh();
       await loadState(null);
     } catch (err) {
@@ -224,12 +229,20 @@ export default function App() {
     setBusy(true);
     setError('');
     try {
-      const res = await retrieveMemories({
-        query: retrieveQuery.trim(),
-        context: retrieveContext,
-        date: selectedDate || undefined,
-      });
+      const [res, pack] = await Promise.all([
+        retrieveMemories({
+          query: retrieveQuery.trim(),
+          context: retrieveContext,
+          date: selectedDate || undefined,
+        }),
+        fetchContextPack({
+          query: retrieveQuery.trim(),
+          context: retrieveContext,
+          date: selectedDate || undefined,
+        }),
+      ]);
       setRetrieveResults(res.results || []);
+      setContextPack(pack);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -241,8 +254,9 @@ export default function App() {
     setBusy(true);
     setError('');
     try {
-      const report = await fetchEvaluation();
+      const [report, info] = await Promise.all([fetchEvaluation(), fetchModelInfo()]);
       setEvalReport(report);
+      setModelInfo(info);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -549,6 +563,32 @@ export default function App() {
                   </div>
                 </form>
 
+                {contextPack && (
+                  <div className="decision-card">
+                    <div className="card-header">
+                      <strong style={{ color: '#7dd3fc' }}>Agent Grounded Prompt Context</strong>
+                      <span style={{ fontSize: 11, color: '#94a3b8' }}>
+                        {contextPack.excluded_conflicts?.length || 0} stale/rejected excluded
+                      </span>
+                    </div>
+                    <pre
+                      style={{
+                        margin: 0,
+                        whiteSpace: 'pre-wrap',
+                        fontSize: 11,
+                        lineHeight: 1.45,
+                        color: '#cbd5e1',
+                        background: '#090f1d',
+                        padding: 10,
+                        borderRadius: 8,
+                        border: '1px solid var(--border)',
+                      }}
+                    >
+                      {contextPack.prompt_block}
+                    </pre>
+                  </div>
+                )}
+
                 {retrieveResults.map((hit, idx) => {
                   const m = hit.memory;
                   return (
@@ -580,6 +620,26 @@ export default function App() {
               </>
             ) : (
               <>
+                {modelInfo && (
+                  <div className="decision-card">
+                    <div className="card-header">
+                      <strong style={{ color: '#c4b5fd' }}>3-Tier Hybrid AI Stack</strong>
+                      <span className="action-badge badge-MODIFY">
+                        ML Acc {Math.round((modelInfo.local_ml_model?.test_accuracy || 0) * 100)}%
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 12, color: '#cbd5e1' }}>
+                      {modelInfo.architecture}
+                    </div>
+                    <div className="meta-row">
+                      <span>Local Model: <strong>{modelInfo.local_ml_model?.model_type}</strong></span>
+                      <span>Dataset: <strong>{modelInfo.local_ml_model?.dataset_size} pairs</strong></span>
+                      <span>Macro F1: <strong>{modelInfo.local_ml_model?.test_macro_f1}</strong></span>
+                      <span>LLM: <strong>{modelInfo.llm_parser_model}</strong></span>
+                    </div>
+                  </div>
+                )}
+
                 <div className="decision-card">
                   <div className="card-header">
                     <strong>

@@ -52,3 +52,14 @@ export function resetMesh() {
 export function fetchEvaluation() {
   return request('/evaluate');
 }
+
+export function fetchModelInfo() {
+  return request('/model-info');
+}
+
+export function fetchContextPack({ query, context, date }) {
+  const params = new URLSearchParams({ query });
+  if (context && context !== 'all') params.set('context', context);
+  if (date) params.set('date', date);
+  return request(`/context-pack?${params.toString()}`);
+}
