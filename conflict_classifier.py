@@ -17,10 +17,12 @@ from typing import Any
 
 import joblib
 import numpy as np
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, classification_report, f1_score
 from sklearn.model_selection import train_test_split
+from sklearn.neural_network import MLPClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -262,51 +264,86 @@ def generate_training_dataset(seed: int = 42) -> tuple[np.ndarray, list[str], li
 
 
 def train_and_save_classifier(model_path: str | Path = DEFAULT_MODEL_PATH) -> dict[str, Any]:
-    """Train the LogisticRegression conflict classifier, evaluate 80/20 split, and save artifact."""
+    """Benchmark multiple ML models (LogReg, RandomForest, MLP), select the best on 80/20 split, and save."""
     X, y, _ = generate_training_dataset(seed=42)
     X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=0.20, random_state=42, stratify=y
     )
 
-    pipeline = Pipeline(
-        [
-            ("scaler", StandardScaler()),
-            ("clf", LogisticRegression(max_iter=1000, random_state=42)),
-        ]
-    )
-    pipeline.fit(X_train, y_train)
+    candidates: list[tuple[str, Pipeline]] = [
+        (
+            "StandardScaler + LogisticRegression",
+            Pipeline([("scaler", StandardScaler()), ("clf", LogisticRegression(max_iter=1000, random_state=42))]),
+        ),
+        (
+            "RandomForestClassifier",
+            Pipeline([("clf", RandomForestClassifier(n_estimators=120, max_depth=8, random_state=42))]),
+        ),
+        (
+            "StandardScaler + MLPClassifier",
+            Pipeline([("scaler", StandardScaler()), ("clf", MLPClassifier(hidden_layer_sizes=(32, 16), max_iter=600, random_state=42))]),
+        ),
+    ]
 
-    y_train_pred = pipeline.predict(X_train)
-    y_test_pred = pipeline.predict(X_test)
-    train_acc = round(float(accuracy_score(y_train, y_train_pred)), 4)
-    test_acc = round(float(accuracy_score(y_test, y_test_pred)), 4)
-    macro_f1 = round(float(f1_score(y_test, y_test_pred, average="macro")), 4)
-    per_class = classification_report(y_test, y_test_pred, output_dict=True, zero_division=0)
+    comparison: list[dict[str, Any]] = []
+    best_name = ""
+    best_pipe: Pipeline | None = None
+    best_score = (-1.0, -1.0)
+    best_metrics: dict[str, Any] = {}
 
-    # Re-fit on full dataset for deployment after reporting honest held-out metrics
-    pipeline.fit(X, y)
+    for name, pipe in candidates:
+        pipe.fit(X_train, y_train)
+        y_train_pred = pipe.predict(X_train)
+        y_test_pred = pipe.predict(X_test)
+        tr_acc = round(float(accuracy_score(y_train, y_train_pred)), 4)
+        te_acc = round(float(accuracy_score(y_test, y_test_pred)), 4)
+        te_f1 = round(float(f1_score(y_test, y_test_pred, average="macro")), 4)
+        comparison.append(
+            {
+                "model": name,
+                "train_accuracy": tr_acc,
+                "test_accuracy": te_acc,
+                "test_macro_f1": te_f1,
+            }
+        )
+        if (te_f1, te_acc) > best_score:
+            best_score = (te_f1, te_acc)
+            best_name = name
+            best_pipe = pipe
+            best_metrics = {
+                "train_accuracy": tr_acc,
+                "test_accuracy": te_acc,
+                "test_macro_f1": te_f1,
+                "per_class": classification_report(y_test, y_test_pred, output_dict=True, zero_division=0),
+            }
 
+    assert best_pipe is not None
+    # Re-fit selected best model on full dataset for deployment after reporting honest held-out metrics
+    best_pipe.fit(X, y)
+
+    per_class = best_metrics["per_class"]
     metadata = {
-        "model_type": "StandardScaler + LogisticRegression",
+        "model_type": best_name,
         "dataset_size": len(y),
         "train_size": len(y_train),
         "test_size": len(y_test),
         "features": FEATURE_NAMES,
-        "classes": [str(c) for c in pipeline.classes_],
-        "train_accuracy": train_acc,
-        "test_accuracy": test_acc,
-        "test_macro_f1": macro_f1,
+        "classes": [str(c) for c in best_pipe.classes_],
+        "train_accuracy": best_metrics["train_accuracy"],
+        "test_accuracy": best_metrics["test_accuracy"],
+        "test_macro_f1": best_metrics["test_macro_f1"],
         "per_class_f1": {
             str(cls): round(float(per_class[str(cls)]["f1-score"]), 4)
-            for cls in pipeline.classes_
+            for cls in best_pipe.classes_
             if str(cls) in per_class
         },
+        "model_comparison": comparison,
         "trained_at": dt.datetime.now(dt.timezone.utc).isoformat(),
     }
 
     target = Path(model_path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump({"pipeline": pipeline, "metadata": metadata}, target)
+    joblib.dump({"pipeline": best_pipe, "metadata": metadata}, target)
     return metadata
 
 

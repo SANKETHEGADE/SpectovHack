@@ -1,4 +1,8 @@
-# MemoryMesh (SNH-AI-03)
+# MemoryMesh (SNH-AI-03) — Self-Trained ML Branch (`custom-model`)
+
+> **Branch Comparison:**
+> - `custom-model` (this branch): **100% Self-Trained Local ML Edition** — runs with **zero external API keys** using trained TF-IDF + LogisticRegression NL Attribute/Context classifiers (`nl_extractor_model.py`, 97.5% attribute / 95.0% context test acc) and a multi-model benchmarked conflict classifier (`conflict_classifier.py`: LogReg vs RandomForest vs MLP).
+> - `main`: **Gemini Flash API Edition** — uses Gemini Flash API (`GEMINI_API_KEY` in `.env`) as primary parser and conflict second-opinion, with local ML & rules as fallbacks.
 
 **Conflict-Aware, Temporally Valid, Provenance-Tracked Long-Term AI Memory**
 

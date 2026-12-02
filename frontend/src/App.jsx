@@ -127,7 +127,7 @@ export default function App() {
   const [ctxOverride, setCtxOverride] = useState('');
   const [srcOverride, setSrcOverride] = useState('');
   const [dateOverride, setDateOverride] = useState('');
-  const [useLlm, setUseLlm] = useState(true);
+  const [useLlm, setUseLlm] = useState(false);
 
   const [retrieveQuery, setRetrieveQuery] = useState('Server A python version');
   const [retrieveContext, setRetrieveContext] = useState('production');
@@ -483,13 +483,13 @@ export default function App() {
                       value={dateOverride}
                       onChange={(e) => setDateOverride(e.target.value)}
                     />
-                    <label style={{ fontSize: 12, color: '#cbd5e1', display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <label style={{ fontSize: 11, color: '#cbd5e1', display: 'flex', gap: 6, alignItems: 'center' }}>
                       <input
                         type="checkbox"
                         checked={useLlm}
                         onChange={(e) => setUseLlm(e.target.checked)}
                       />
-                      Use Gemini + Fallback
+                      Optional Gemini Escalation (Off = Self-Trained ML)
                     </label>
                   </div>
                   <button className="btn btn-primary" type="submit" disabled={busy || !inputText.trim()}>
@@ -623,20 +623,48 @@ export default function App() {
                 {modelInfo && (
                   <div className="decision-card">
                     <div className="card-header">
-                      <strong style={{ color: '#c4b5fd' }}>3-Tier Hybrid AI Stack</strong>
+                      <strong style={{ color: '#c4b5fd' }}>Self-Trained Local ML Stack</strong>
                       <span className="action-badge badge-MODIFY">
-                        ML Acc {Math.round((modelInfo.local_ml_model?.test_accuracy || 0) * 100)}%
+                        Zero API Needed
                       </span>
                     </div>
                     <div style={{ fontSize: 12, color: '#cbd5e1' }}>
                       {modelInfo.architecture}
                     </div>
+                    {modelInfo.local_nl_model && (
+                      <div className="meta-row">
+                        <span>NL Attribute Acc: <strong>{Math.round((modelInfo.local_nl_model.attribute_test_accuracy || 0) * 100)}%</strong></span>
+                        <span>NL Context Acc: <strong>{Math.round((modelInfo.local_nl_model.context_test_accuracy || 0) * 100)}%</strong></span>
+                        <span>Corpus: <strong>{modelInfo.local_nl_model.corpus_size} sentences</strong></span>
+                      </div>
+                    )}
                     <div className="meta-row">
-                      <span>Local Model: <strong>{modelInfo.local_ml_model?.model_type}</strong></span>
-                      <span>Dataset: <strong>{modelInfo.local_ml_model?.dataset_size} pairs</strong></span>
+                      <span>Best Conflict Model: <strong>{modelInfo.local_ml_model?.model_type}</strong></span>
+                      <span>Test Acc: <strong>{Math.round((modelInfo.local_ml_model?.test_accuracy || 0) * 100)}%</strong></span>
                       <span>Macro F1: <strong>{modelInfo.local_ml_model?.test_macro_f1}</strong></span>
-                      <span>LLM: <strong>{modelInfo.llm_parser_model}</strong></span>
                     </div>
+                    {modelInfo.local_ml_model?.model_comparison && (
+                      <table className="eval-table" style={{ marginTop: 6 }}>
+                        <thead>
+                          <tr>
+                            <th>Trained Model</th>
+                            <th>Train Acc</th>
+                            <th>Test Acc</th>
+                            <th>Macro F1</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {modelInfo.local_ml_model.model_comparison.map((row) => (
+                            <tr key={row.model}>
+                              <td>{row.model}</td>
+                              <td>{(row.train_accuracy * 100).toFixed(1)}%</td>
+                              <td style={{ color: '#34d399', fontWeight: 700 }}>{(row.test_accuracy * 100).toFixed(1)}%</td>
+                              <td>{row.test_macro_f1}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
                   </div>
                 )}
 

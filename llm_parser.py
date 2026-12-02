@@ -279,7 +279,7 @@ def _extract_metadata_tags(
     # Natural-language context cues: "in production", "in staging", "for dev", "at work"
     if context == default_context:
         ctx_phrase = re.search(
-            r"\b(?:in|for|under|during)\s+(production|prod|staging|stage|development|dev|testing|test|work|personal|local)\b",
+            r"\b(?:in|on|for|under|during)\s+(production|prod|staging|stage|development|dev|testing|test|work|personal|local)\b",
             cleaned,
             flags=re.IGNORECASE,
         )
@@ -453,7 +453,7 @@ def extract_with_rules(
     # Pattern 5: "<Subject> <verb> <value>"
     verb_pattern = (
         r"^(.+?)\s+(?:now\s+|currently\s+)?"
-        r"(migrated to|upgraded to|switched to|moved to|deployed in|deployed to|hosted on|"
+        r"(migrated to|migrated onto|upgraded to|upgraded onto|switched over to|switched to|moved onto|moved to|deployed in|deployed to|hosted on|"
         r"runs on|works at|lives in|located in|uses|use|runs|run|prefers|prefer|likes|speaks|owns|is|was)\s+"
         r"(.+)$"
     )

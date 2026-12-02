@@ -14,7 +14,8 @@ from conflict_classifier import LocalConflictClassifier
 from db import DEFAULT_DB_PATH, SQLiteMemoryStore
 from engine import MemoryMesh
 from eval.evaluate import run_evaluation
-from llm_parser import GeminiMemoryParser, extract_with_rules
+from llm_parser import GeminiMemoryParser
+from nl_extractor_model import LocalMemoryExtractor
 from seed_demo import seed_mesh
 
 try:
@@ -38,7 +39,7 @@ class MemoryInput(BaseModel):
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     depends_on: list[str] = Field(default_factory=list)
     action_hint: str | None = None
-    use_llm: bool = True
+    use_llm: bool = False
 
 
 def create_app(
@@ -47,6 +48,7 @@ def create_app(
     parser: GeminiMemoryParser | None = None,
     advisor: ConflictAdvisor | None = None,
     ml_classifier: LocalConflictClassifier | None = None,
+    nl_extractor: LocalMemoryExtractor | None = None,
 ) -> FastAPI:
     """Create a configured FastAPI application instance."""
     app = FastAPI(
@@ -68,10 +70,12 @@ def create_app(
     llm_parser = parser or GeminiMemoryParser()
     llm_advisor = advisor or ConflictAdvisor()
     local_ml = ml_classifier or LocalConflictClassifier()
+    local_nl = nl_extractor or LocalMemoryExtractor()
 
     app.state.store = store
     app.state.mesh = mesh
     app.state.ml_classifier = local_ml
+    app.state.nl_extractor = local_nl
 
     def _make_second_opinion_hook(*, allow_llm: bool) -> Any:
         def _hook(
@@ -149,16 +153,25 @@ def create_app(
                     default_source=default_src,
                     reference_date=payload.date,
                 )
-                parsed_mem = outcome.memory
-                extractor = outcome.extractor
+                if outcome.extractor == "gemini":
+                    parsed_mem = outcome.memory
+                    extractor = "gemini"
+                else:
+                    parsed_mem, _ = local_nl.parse(
+                        payload.text,
+                        default_context=default_ctx,
+                        default_source=default_src,
+                        reference_date=payload.date,
+                    )
+                    extractor = "local_ml_parser"
             else:
-                parsed_mem = extract_with_rules(
+                parsed_mem, _ = local_nl.parse(
                     payload.text,
                     default_context=default_ctx,
                     default_source=default_src,
                     reference_date=payload.date,
                 )
-                extractor = "rule_fallback"
+                extractor = "local_ml_parser"
 
             subject = payload.subject or parsed_mem.subject
             attribute = payload.attribute or parsed_mem.attribute
@@ -323,7 +336,9 @@ def create_app(
     @app.get("/model-info")
     def model_info() -> dict[str, Any]:
         return {
-            "architecture": "3-Tier Hybrid AI (Deterministic Rules -> Trained Local ML -> Gemini Flash)",
+            "mode": "self_trained_local_ml",
+            "architecture": "Self-Trained Local ML Stack (TF-IDF NL Extractor + ML Conflict Classifier + Temporal Rules)",
+            "local_nl_model": local_nl.metadata,
             "local_ml_model": local_ml.metadata,
             "llm_parser_model": llm_parser.model,
             "llm_advisor_model": llm_advisor.model,
