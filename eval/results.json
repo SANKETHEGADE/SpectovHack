@@ -1,0 +1,336 @@
+{
+  "total_cases": 30,
+  "naive_pass": 6,
+  "naive_accuracy": 20.0,
+  "mesh_pass": 30,
+  "mesh_accuracy": 100.0,
+  "categories": {
+    "Current Truth (Replace)": {
+      "total": 6,
+      "naive_pass": 6,
+      "mesh_pass": 6
+    },
+    "Time-Travel (as_of X)": {
+      "total": 6,
+      "naive_pass": 0,
+      "mesh_pass": 6
+    },
+    "Context Isolation (Coexist)": {
+      "total": 6,
+      "naive_pass": 0,
+      "mesh_pass": 6
+    },
+    "Conflict Rejection (Reject)": {
+      "total": 6,
+      "naive_pass": 0,
+      "mesh_pass": 6
+    },
+    "Modify & Cascade (Stale Risk)": {
+      "total": 6,
+      "naive_pass": 0,
+      "mesh_pass": 6
+    }
+  },
+  "details": [
+    {
+      "id": "R1",
+      "category": "Current Truth (Replace)",
+      "description": "Server A python_version: 3.10 -> 3.12",
+      "expected": "3.12",
+      "naive_val": "3.12",
+      "naive_pass": true,
+      "mesh_val": "3.12",
+      "mesh_pass": true
+    },
+    {
+      "id": "R2",
+      "category": "Current Truth (Replace)",
+      "description": "Billing DB database: PostgreSQL 14 -> PostgreSQL 16",
+      "expected": "PostgreSQL 16",
+      "naive_val": "PostgreSQL 16",
+      "naive_pass": true,
+      "mesh_val": "PostgreSQL 16",
+      "mesh_pass": true
+    },
+    {
+      "id": "R3",
+      "category": "Current Truth (Replace)",
+      "description": "Auth Service protocol: Session Cookie -> OAuth2 JWT",
+      "expected": "OAuth2 JWT",
+      "naive_val": "OAuth2 JWT",
+      "naive_pass": true,
+      "mesh_val": "OAuth2 JWT",
+      "mesh_pass": true
+    },
+    {
+      "id": "R4",
+      "category": "Current Truth (Replace)",
+      "description": "Alice role: Senior Engineer -> Staff Engineer",
+      "expected": "Staff Engineer",
+      "naive_val": "Staff Engineer",
+      "naive_pass": true,
+      "mesh_val": "Staff Engineer",
+      "mesh_pass": true
+    },
+    {
+      "id": "R5",
+      "category": "Current Truth (Replace)",
+      "description": "Search Cluster engine: Elasticsearch 7 -> OpenSearch 2",
+      "expected": "OpenSearch 2",
+      "naive_val": "OpenSearch 2",
+      "naive_pass": true,
+      "mesh_val": "OpenSearch 2",
+      "mesh_pass": true
+    },
+    {
+      "id": "R6",
+      "category": "Current Truth (Replace)",
+      "description": "Edge Proxy runtime: Nginx 1.24 -> Envoy 1.31",
+      "expected": "Envoy 1.31",
+      "naive_val": "Envoy 1.31",
+      "naive_pass": true,
+      "mesh_val": "Envoy 1.31",
+      "mesh_pass": true
+    },
+    {
+      "id": "T1",
+      "category": "Time-Travel (as_of X)",
+      "description": "Server A python_version as of 2026-04-15 before 2026-09-01",
+      "expected": "3.10",
+      "naive_val": "3.12",
+      "naive_pass": false,
+      "mesh_val": "3.10",
+      "mesh_pass": true
+    },
+    {
+      "id": "T2",
+      "category": "Time-Travel (as_of X)",
+      "description": "Billing DB database as of 2026-04-15 before 2026-08-15",
+      "expected": "PostgreSQL 14",
+      "naive_val": "PostgreSQL 16",
+      "naive_pass": false,
+      "mesh_val": "PostgreSQL 14",
+      "mesh_pass": true
+    },
+    {
+      "id": "T3",
+      "category": "Time-Travel (as_of X)",
+      "description": "Auth Service protocol as of 2026-04-15 before 2026-07-01",
+      "expected": "Session Cookie",
+      "naive_val": "OAuth2 JWT",
+      "naive_pass": false,
+      "mesh_val": "Session Cookie",
+      "mesh_pass": true
+    },
+    {
+      "id": "T4",
+      "category": "Time-Travel (as_of X)",
+      "description": "Alice role as of 2026-04-15 before 2026-10-01",
+      "expected": "Senior Engineer",
+      "naive_val": "Staff Engineer",
+      "naive_pass": false,
+      "mesh_val": "Senior Engineer",
+      "mesh_pass": true
+    },
+    {
+      "id": "T5",
+      "category": "Time-Travel (as_of X)",
+      "description": "Search Cluster engine as of 2026-04-15 before 2026-09-20",
+      "expected": "Elasticsearch 7",
+      "naive_val": "OpenSearch 2",
+      "naive_pass": false,
+      "mesh_val": "Elasticsearch 7",
+      "mesh_pass": true
+    },
+    {
+      "id": "T6",
+      "category": "Time-Travel (as_of X)",
+      "description": "Edge Proxy runtime as of 2026-04-15 before 2026-11-01",
+      "expected": "Nginx 1.24",
+      "naive_val": "Envoy 1.31",
+      "naive_pass": false,
+      "mesh_val": "Nginx 1.24",
+      "mesh_pass": true
+    },
+    {
+      "id": "C1",
+      "category": "Context Isolation (Coexist)",
+      "description": "Server A.python_version in production vs staging",
+      "expected": "3.11",
+      "naive_val": "3.13",
+      "naive_pass": false,
+      "mesh_val": "3.11",
+      "mesh_pass": true
+    },
+    {
+      "id": "C2",
+      "category": "Context Isolation (Coexist)",
+      "description": "Orders API.database in production vs development",
+      "expected": "PostgreSQL 16",
+      "naive_val": "SQLite 3",
+      "naive_pass": false,
+      "mesh_val": "PostgreSQL 16",
+      "mesh_pass": true
+    },
+    {
+      "id": "C3",
+      "category": "Context Isolation (Coexist)",
+      "description": "User.editor in work vs personal",
+      "expected": "VS Code",
+      "naive_val": "Neovim",
+      "naive_pass": false,
+      "mesh_val": "VS Code",
+      "mesh_pass": true
+    },
+    {
+      "id": "C4",
+      "category": "Context Isolation (Coexist)",
+      "description": "Checkout.payment_mode in production vs staging",
+      "expected": "Live Stripe",
+      "naive_val": "Stripe Sandbox",
+      "naive_pass": false,
+      "mesh_val": "Live Stripe",
+      "mesh_pass": true
+    },
+    {
+      "id": "C5",
+      "category": "Context Isolation (Coexist)",
+      "description": "Data Lake.region in eu vs us",
+      "expected": "eu-central-1",
+      "naive_val": "us-east-1",
+      "naive_pass": false,
+      "mesh_val": "eu-central-1",
+      "mesh_pass": true
+    },
+    {
+      "id": "C6",
+      "category": "Context Isolation (Coexist)",
+      "description": "Model Router.model in enterprise vs free_tier",
+      "expected": "Gemini 2.5 Pro",
+      "naive_val": "Gemini 2.5 Flash",
+      "naive_pass": false,
+      "mesh_val": "Gemini 2.5 Pro",
+      "mesh_pass": true
+    },
+    {
+      "id": "J1",
+      "category": "Conflict Rejection (Reject)",
+      "description": "Server B.python_version keeps 3.12 over 2.7",
+      "expected": "3.12",
+      "naive_val": "2.7",
+      "naive_pass": false,
+      "mesh_val": "3.12",
+      "mesh_pass": true
+    },
+    {
+      "id": "J2",
+      "category": "Conflict Rejection (Reject)",
+      "description": "Vault.tls_version keeps TLS 1.3 over TLS 1.0",
+      "expected": "TLS 1.3",
+      "naive_val": "TLS 1.0",
+      "naive_pass": false,
+      "mesh_val": "TLS 1.3",
+      "mesh_pass": true
+    },
+    {
+      "id": "J3",
+      "category": "Conflict Rejection (Reject)",
+      "description": "Core API.replicas keeps 12 over 2",
+      "expected": "12",
+      "naive_val": "2",
+      "naive_pass": false,
+      "mesh_val": "12",
+      "mesh_pass": true
+    },
+    {
+      "id": "J4",
+      "category": "Conflict Rejection (Reject)",
+      "description": "Billing.currency keeps USD over EUR",
+      "expected": "USD",
+      "naive_val": "EUR",
+      "naive_pass": false,
+      "mesh_val": "USD",
+      "mesh_pass": true
+    },
+    {
+      "id": "J5",
+      "category": "Conflict Rejection (Reject)",
+      "description": "K8s Prod.ingress keeps Cilium over Traefik",
+      "expected": "Cilium",
+      "naive_val": "Traefik",
+      "naive_pass": false,
+      "mesh_val": "Cilium",
+      "mesh_pass": true
+    },
+    {
+      "id": "J6",
+      "category": "Conflict Rejection (Reject)",
+      "description": "Primary DB.backup keeps Hourly Snapshot over None",
+      "expected": "Hourly Snapshot",
+      "naive_val": "None",
+      "naive_pass": false,
+      "mesh_val": "Hourly Snapshot",
+      "mesh_pass": true
+    },
+    {
+      "id": "D1",
+      "category": "Modify & Cascade (Stale Risk)",
+      "description": "Runtime change flags Auth Service",
+      "expected": "Python 3.12",
+      "naive_val": "Python 3.12",
+      "naive_pass": false,
+      "mesh_val": "Python 3.12",
+      "mesh_pass": true
+    },
+    {
+      "id": "D2",
+      "category": "Modify & Cascade (Stale Risk)",
+      "description": "Base Image change flags Worker Node",
+      "expected": "Ubuntu 24.04",
+      "naive_val": "Ubuntu 24.04",
+      "naive_pass": false,
+      "mesh_val": "Ubuntu 24.04",
+      "mesh_pass": true
+    },
+    {
+      "id": "D3",
+      "category": "Modify & Cascade (Stale Risk)",
+      "description": "Identity Provider change flags Admin Portal",
+      "expected": "OIDC",
+      "naive_val": "OIDC",
+      "naive_pass": false,
+      "mesh_val": "OIDC",
+      "mesh_pass": true
+    },
+    {
+      "id": "D4",
+      "category": "Modify & Cascade (Stale Risk)",
+      "description": "Cache Cluster change flags Session Store",
+      "expected": "Redis 7",
+      "naive_val": "Redis 7",
+      "naive_pass": false,
+      "mesh_val": "Redis 7",
+      "mesh_pass": true
+    },
+    {
+      "id": "D5",
+      "category": "Modify & Cascade (Stale Risk)",
+      "description": "Message Bus change flags Order Consumer",
+      "expected": "Kafka 3.8",
+      "naive_val": "Kafka 3.8",
+      "naive_pass": false,
+      "mesh_val": "Kafka 3.8",
+      "mesh_pass": true
+    },
+    {
+      "id": "D6",
+      "category": "Modify & Cascade (Stale Risk)",
+      "description": "Schema Registry change flags Analytics Job",
+      "expected": "Avro v1 (Strict Mode)",
+      "naive_val": "Avro v1 (Strict Mode)",
+      "naive_pass": false,
+      "mesh_val": "Avro v1 (Strict Mode)",
+      "mesh_pass": true
+    }
+  ]
+}

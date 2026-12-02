@@ -1,0 +1,93 @@
+# MemoryMesh (SNH-AI-03)
+
+**Conflict-Aware, Temporally Valid, Provenance-Tracked Long-Term AI Memory**
+
+Conventional AI memory systems follow `Store -> Retrieve -> Generate`, blindly appending conflicting facts and letting the LLM guess between outdated, contradictory, or context-mismatched statements. **MemoryMesh** replaces append-only memory with a **conflict-aware temporal knowledge graph** that classifies every incoming fact as `ADD`, `REINFORCE`, `REPLACE`, `MODIFY`, `COEXIST`, or `REJECT`, tracks full provenance, cascades `stale_risk` across dependencies, and supports time-travel (`as_of`) and context-aware ranked retrieval.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U["Plain-English Input"] --> P["Gemini Flash Parser<br/>(Strict JSON + Retry)"]
+    P -->|Fallback on error / no key| R["Regex & Rule Extractor"]
+    P --> E["MemoryMesh Core Engine<br/>(ADD / REINFORCE / REPLACE / MODIFY / COEXIST / REJECT)"]
+    R --> E
+    E <-->|Ambiguous Conflict| A["Gemini Second Opinion<br/>(Rules Override if Invalid)"]
+    E --> C["Dependency Cascade<br/>(stale_risk propagation)"]
+    E --> DB["SQLite Store<br/>(memories, edges, decisions, provenance)"]
+    DB --> API["FastAPI Backend<br/>(/memory, /graph, /as_of, /retrieve, /decisions)"]
+    API --> UI["React + React Flow UI<br/>(Live Graph, Time-Travel Slider, Decision Cards)"]
+```
+
+---
+
+## Key Capabilities
+
+- **6 Conflict Resolution Decisions**:
+  - `ADD`: Brand-new `(subject, attribute)` fact.
+  - `REINFORCE`: Corroborates an active fact in the same context, boosting confidence & appending provenance **without consuming a new memory ID**.
+  - `REPLACE`: Supersedes an older conflicting fact in the same context (`old.status = "historical"`, `old.valid_to = new.valid_from`).
+  - `MODIFY`: Refines or narrows an existing fact while preserving lineage.
+  - `COEXIST`: Keeps distinct contexts (e.g., `production` vs `staging`) valid simultaneously.
+  - `REJECT`: Blocks out-of-order stale claims or low-confidence rumors (`status = "rejected"`).
+- **Transitive Dependency Cascade (`stale_risk`)**: Updating or modifying an upstream memory automatically flags downstream `DEPENDS_ON` memories with `stale_risk = True`.
+- **Temporal Reasoning (`as_of`)**: Reconstruct exact truth and graph states at any historical date (`YYYY-MM-DD`).
+- **Context-Aware Ranked Retrieval (`retrieve`)**: Ranks memories by lexical relevance, context match (`exact > global > mismatch`), confidence, recency, and stale-risk penalty.
+- **Resilient Gemini Flash Integration**: Strict JSON schema parsing + corrective retries + deterministic regex/rule fallback; LLM second-opinion for ambiguous conflicts with guaranteed rule-engine override on invalid/failed calls.
+- **SQLite Persistence & Audit Log**: Survives restarts (`memorymesh.db`) with per-memory provenance history.
+
+---
+
+## Evaluation (30 Conflicting-Fact Test Cases)
+
+Comparison between a naive append-only `Store -> Retrieve` baseline and `MemoryMesh` (`python eval/evaluate.py`):
+
+| Category | Cases | Naive Baseline | MemoryMesh |
+|---|---:|---:|---:|
+| Current Truth (Replace) | 6 | 6/6 (100.0%) | 6/6 (100.0%) |
+| Time-Travel (as_of X) | 6 | 0/6 (0.0%) | 6/6 (100.0%) |
+| Context Isolation (Coexist) | 6 | 0/6 (0.0%) | 6/6 (100.0%) |
+| Conflict Rejection (Reject) | 6 | 0/6 (0.0%) | 6/6 (100.0%) |
+| Modify & Cascade (Stale Risk) | 6 | 0/6 (0.0%) | 6/6 (100.0%) |
+| **Overall Total** | **30** | **6/30 (20.0%)** | **30/30 (100.0%)** |
+
+---
+
+## Project Structure
+
+- `engine.py` — Pure Python stdlib core (`Memory`, `MemoryMesh`, conflict rules, cascade, `as_of`, `retrieve`, `graph`)
+- `llm_parser.py` — Gemini Flash strict JSON parser with retry + regex/rule fallback
+- `conflict_advisor.py` — Gemini Flash ambiguous-conflict second opinion with rule override
+- `db.py` — SQLite persistence (`SQLiteMemoryStore`)
+- `app.py` — FastAPI REST API (`POST /memory`, `GET /graph`, `GET /as_of`, `GET /retrieve`, `GET /decisions`, `GET /memory/{id}/provenance`, `POST /seed`, `POST /reset`)
+- `seed_demo.py` & `demo.py` — Deterministic scripted scenarios (`Replace`, `Coexist`, `Reject`, `Modify`, `Cascade`, `Reinforce`)
+- `frontend/` — React + Vite + React Flow visualization UI
+- `eval/evaluate.py` — 30-case benchmark comparing Naive baseline vs MemoryMesh
+- `tests/` — Unit and API tests (`pytest`)
+
+---
+
+## Quickstart
+
+### 1. Backend & Tests
+```powershell
+pip install -r requirements.txt
+python -m pytest -v tests/
+python demo.py
+python eval/evaluate.py
+```
+
+Run the FastAPI server (optional: set `GEMINI_API_KEY` for live Gemini Flash parsing):
+```powershell
+python -m uvicorn app:app --reload --port 8000
+```
+
+### 2. Frontend UI
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+Open `http://localhost:5173` and click **Load Demo Scenarios** to explore the live graph and time-travel slider.
