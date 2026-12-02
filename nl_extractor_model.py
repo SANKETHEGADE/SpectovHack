@@ -223,7 +223,7 @@ def build_nl_training_corpus() -> list[tuple[str, str, str]]:
     idx = 0
     for attr, tmpls in template_specs.items():
         for tmpl, _ in tmpls:
-            for ent in entities[:4]:
+            for ent in entities:
                 ctx, phrase = ctx_phrases[idx % len(ctx_phrases)]
                 corpus.append((tmpl.format(e=ent, c=phrase), attr, ctx))
                 idx += 1

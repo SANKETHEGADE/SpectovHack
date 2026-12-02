@@ -53,36 +53,52 @@ const QUICK_PROMPTS = [
 
 const LAYER_ORDER = [
   'L1_cloud',
-  'L2_compute',
-  'L3_data',
-  'L4_security',
-  'L5_service',
-  'L6_agent',
-  'L7_org',
-  'L8_policy',
+  'L2_network',
+  'L3_compute',
+  'L4_runtime',
+  'L5_storage',
+  'L6_cache',
+  'L7_messaging',
+  'L8_security',
+  'L9_gateway',
+  'L10_service',
+  'L11_embedding',
+  'L12_agent',
+  'L13_rag',
+  'L14_telemetry',
+  'L15_org',
+  'L16_policy',
 ];
 const LAYER_LABELS = {
-  all: 'All (8 Layers)',
+  all: 'All (16)',
   L1_cloud: 'L1 Cloud',
-  L2_compute: 'L2 Compute',
-  L3_data: 'L3 Data',
-  L4_security: 'L4 Security',
-  L5_service: 'L5 Services',
-  L6_agent: 'L6 Agents',
-  L7_org: 'L7 Org',
-  L8_policy: 'L8 Policy',
+  L2_network: 'L2 Net',
+  L3_compute: 'L3 K8s',
+  L4_runtime: 'L4 Runtime',
+  L5_storage: 'L5 DB',
+  L6_cache: 'L6 Cache',
+  L7_messaging: 'L7 Bus',
+  L8_security: 'L8 Vault',
+  L9_gateway: 'L9 Auth',
+  L10_service: 'L10 Svc',
+  L11_embedding: 'L11 Emb',
+  L12_agent: 'L12 Agent',
+  L13_rag: 'L13 RAG',
+  L14_telemetry: 'L14 Ops',
+  L15_org: 'L15 Org',
+  L16_policy: 'L16 Gov',
 };
 
 function layoutGraph(apiGraph) {
   const rawNodes = apiGraph?.nodes || [];
   const rawEdges = apiGraph?.edges || [];
 
-  // Group into 8 architectural layers vertically, and subjects/timeline horizontally
+  // Group into 16 architectural layers vertically, and subjects/timeline horizontally
   const flowNodes = [];
-  let cursorY = 55;
+  let cursorY = 70;
 
   LAYER_ORDER.forEach((layerId) => {
-    const layerNodes = rawNodes.filter((n) => (n.layer || 'L5_service') === layerId);
+    const layerNodes = rawNodes.filter((n) => (n.layer || 'L10_service') === layerId);
     if (layerNodes.length === 0) return;
 
     const subjectOrder = [];
@@ -105,13 +121,13 @@ function layoutGraph(apiGraph) {
         flowNodes.push({
           id: mem.id,
           type: 'memoryNode',
-          position: { x: 40 + colIdx * 285, y: cursorY + rowIdx * 135 },
+          position: { x: 40 + colIdx * 285, y: cursorY + rowIdx * 130 },
           data: mem,
         });
       });
     });
 
-    cursorY += subjectOrder.length * 135 + 36;
+    cursorY += subjectOrder.length * 130 + 32;
   });
 
   const flowEdges = rawEdges.map((e) => {

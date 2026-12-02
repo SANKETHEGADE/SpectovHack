@@ -3,13 +3,21 @@ import { Handle, Position } from '@xyflow/react';
 
 const LAYER_SHORT = {
   L1_cloud: 'L1 Cloud',
-  L2_compute: 'L2 Compute',
-  L3_data: 'L3 Data',
-  L4_security: 'L4 Security',
-  L5_service: 'L5 Services',
-  L6_agent: 'L6 AI Agents',
-  L7_org: 'L7 Org',
-  L8_policy: 'L8 Policy',
+  L2_network: 'L2 Network',
+  L3_compute: 'L3 Compute',
+  L4_runtime: 'L4 Runtime',
+  L5_storage: 'L5 Storage',
+  L6_cache: 'L6 Cache',
+  L7_messaging: 'L7 Messaging',
+  L8_security: 'L8 Security',
+  L9_gateway: 'L9 Gateway',
+  L10_service: 'L10 Services',
+  L11_embedding: 'L11 Embeddings',
+  L12_agent: 'L12 AI Agents',
+  L13_rag: 'L13 RAG',
+  L14_telemetry: 'L14 Telemetry',
+  L15_org: 'L15 Org',
+  L16_policy: 'L16 Policy',
 };
 
 export default function MemoryNode({ data }) {

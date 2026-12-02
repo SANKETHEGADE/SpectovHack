@@ -130,7 +130,7 @@ class MemoryConflictNet(nn.Module):
         text_dim: int = 192,
         num_features: int = len(FEATURE_NAMES),
         trunk_dim: int = 256,
-        num_res_blocks: int = 8,
+        num_res_blocks: int = 16,
         num_classes: int = len(CLASSES),
     ) -> None:
         super().__init__()
@@ -325,17 +325,17 @@ def train_and_save_torch_conflict_net(
     best_epoch = max(history, key=lambda h: (h["val_macro_f1"], h["val_acc"]))
     metadata = {
         "model_name": "MemoryConflictNet (PyTorch)",
-        "architecture": "Hashed Embedding (8192x96) -> Multi-Scale Conv1d + Self-Attention -> AttentionPool -> Siamese Interaction -> 8x ResidualBlocks (256-d) -> Dual Heads",
+        "architecture": "Hashed Embedding (8192x96) -> Multi-Scale Conv1d + Self-Attention -> AttentionPool -> Siamese Interaction -> 16x ResidualBlocks (256-d) -> Dual Heads",
         "layers_summary": [
             "Embedding(8192, 96)",
             "MultiScaleConv1d(k=3, k=5 -> 192) + 4-Head Self-Attention + FFN",
             "AttentionPool(192 -> 64 -> 1)",
             "TabularBranch(14 -> 96 -> 128, LayerNorm, GELU)",
             "SiameseInteraction(768) + FusionProj(896 -> 256)",
-            "8x ResidualBlock(256 -> 256 -> 256, LayerNorm, GELU, Dropout)",
+            "16x ResidualBlock(256 -> 256 -> 256, LayerNorm, GELU, Dropout)",
             "ActionHead(256 -> 128 -> 5) + CertaintyHead(256 -> 64 -> 1)",
         ],
-        "num_layers": 24,
+        "num_layers": 40,
         **param_counts,
         "dataset_size": int(len(y_labels)),
         "train_size": int(len(train_idx)),

@@ -250,7 +250,7 @@ def create_app(
     def get_graph(
         as_of: str | None = Query(default=None, description="Optional YYYY-MM-DD snapshot date"),
         date: str | None = Query(default=None, description="Alias for as_of"),
-        layer: str | None = Query(default=None, description="Optional layer filter: L1_cloud .. L8_policy"),
+        layer: str | None = Query(default=None, description="Optional layer filter: L1_cloud .. L16_policy"),
     ) -> dict[str, Any]:
         current_mesh: MemoryMesh = app.state.mesh
         target = as_of or date

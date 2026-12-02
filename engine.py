@@ -23,44 +23,61 @@ VALID_STATUSES = ("current", "historical", "rejected")
 VALID_ACTIONS = ("ADD", "REINFORCE", "REPLACE", "MODIFY", "COEXIST", "REJECT")
 
 GRAPH_LAYERS: tuple[dict[str, str], ...] = (
-    {"id": "L1_cloud", "label": "L1 · Cloud & Network"},
-    {"id": "L2_compute", "label": "L2 · Compute & Runtime"},
-    {"id": "L3_data", "label": "L3 · Data & Cache"},
-    {"id": "L4_security", "label": "L4 · Messaging & Security"},
-    {"id": "L5_service", "label": "L5 · Core Microservices"},
-    {"id": "L6_agent", "label": "L6 · AI Agents & Models"},
-    {"id": "L7_org", "label": "L7 · Org & Ownership"},
-    {"id": "L8_policy", "label": "L8 · Policy, SLA & Compliance"},
+    {"id": "L1_cloud", "label": "L1 · Cloud & Region"},
+    {"id": "L2_network", "label": "L2 · VPC & Edge DNS"},
+    {"id": "L3_compute", "label": "L3 · Compute & K8s"},
+    {"id": "L4_runtime", "label": "L4 · Language Runtimes"},
+    {"id": "L5_storage", "label": "L5 · Primary Databases"},
+    {"id": "L6_cache", "label": "L6 · Caching & In-Memory"},
+    {"id": "L7_messaging", "label": "L7 · Event Bus & Queues"},
+    {"id": "L8_security", "label": "L8 · Identity & Vault"},
+    {"id": "L9_gateway", "label": "L9 · API Gateway & Auth"},
+    {"id": "L10_service", "label": "L10 · Core Microservices"},
+    {"id": "L11_embedding", "label": "L11 · NLP & Embeddings"},
+    {"id": "L12_agent", "label": "L12 · AI Agents & Models"},
+    {"id": "L13_rag", "label": "L13 · RAG & Grounding"},
+    {"id": "L14_telemetry", "label": "L14 · Observability & Audit"},
+    {"id": "L15_org", "label": "L15 · Org & Ownership"},
+    {"id": "L16_policy", "label": "L16 · Policy, SLA & Compliance"},
 )
-
-_L1_ATTRIBUTES = {"region", "cloud_provider", "cidr", "vpc", "ingress", "dns"}
-_L2_ATTRIBUTES = {"python_version", "runtime", "os", "port", "replicas", "gpu", "cluster_version"}
-_L3_ATTRIBUTES = {"database", "postgres_version", "mysql_version", "cache", "storage", "backup"}
-_L4_ATTRIBUTES = {"broker", "tls_version", "encryption", "auth_key", "secret"}
-_L5_ATTRIBUTES = {"framework", "sdk_version", "protocol", "endpoint", "rate_limit", "api_version"}
-_L6_ATTRIBUTES = {"model", "pipeline", "embedding", "prompt_policy", "agent_mode"}
-_L7_ATTRIBUTES = {"role", "team", "owner", "ownership", "preference"}
 
 
 def infer_memory_layer(subject: str, attribute: str) -> str:
-    """Map a memory to one of the 8 architectural graph layers."""
+    """Map a memory to one of the 16 architectural graph layers."""
     attr = _normalize_attribute(attribute)
     subj = _normalize_key(subject)
-    if attr in _L1_ATTRIBUTES or any(k in subj for k in ("cloud", "region", "vpc", "network", "dns")):
+
+    if attr in {"region", "cloud_provider"} or any(k in subj for k in ("cloud", "region")):
         return "L1_cloud"
-    if attr in _L2_ATTRIBUTES or any(k in subj for k in ("server", "cluster", "k8s", "kubernetes", "gpu", "node")):
-        return "L2_compute"
-    if attr in _L3_ATTRIBUTES or any(k in subj for k in ("db", "database", "cache", "redis", "postgres", "storage")):
-        return "L3_data"
-    if attr in _L4_ATTRIBUTES or any(k in subj for k in ("vault", "bus", "kafka", "rabbit", "security", "tls")):
-        return "L4_security"
-    if attr in _L6_ATTRIBUTES or any(k in subj for k in ("agent", "orchestrator", "embedding", "llm", "rag")):
-        return "L6_agent"
-    if attr in _L5_ATTRIBUTES or any(k in subj for k in ("service", "worker", "api", "gateway", "limiter")):
-        return "L5_service"
-    if attr in _L7_ATTRIBUTES or any(k in subj for k in ("alice", "bob", "team", "user", "engineer", "owner")):
-        return "L7_org"
-    return "L8_policy"
+    if attr in {"cidr", "vpc", "ingress", "dns", "cdn"} or any(k in subj for k in ("vpc", "network", "dns", "cdn")):
+        return "L2_network"
+    if attr in {"cluster_version", "gpu", "replicas", "os"} or any(k in subj for k in ("kubernetes", "k8s", "cluster", "gpu")):
+        return "L3_compute"
+    if attr in {"python_version", "runtime", "node_version", "port"} or any(k in subj for k in ("server", "runtime")):
+        return "L4_runtime"
+    if attr in {"database", "postgres_version", "mysql_version", "storage", "backup"} or any(k in subj for k in ("db", "database", "vector", "postgres")):
+        return "L5_storage"
+    if attr in {"cache", "redis_version"} or any(k in subj for k in ("cache", "redis", "memcached")):
+        return "L6_cache"
+    if attr in {"broker", "queue", "topic"} or any(k in subj for k in ("bus", "kafka", "rabbit", "queue")):
+        return "L7_messaging"
+    if attr in {"tls_version", "encryption", "secret", "kms"} or any(k in subj for k in ("vault", "kms", "secret", "tls")):
+        return "L8_security"
+    if attr in {"pipeline", "embedding", "tokenizer"} or any(k in subj for k in ("embedding", "tokenizer", "nlnet")):
+        return "L11_embedding"
+    if attr in {"metrics", "audit"} or any(k in subj for k in ("metrics", "prometheus", "telemetry", "audit log")):
+        return "L14_telemetry"
+    if attr in {"grounding", "ranker"} or any(k in subj for k in ("rag", "context", "hallucination", "guard")):
+        return "L13_rag"
+    if attr in {"model", "agent_mode"} or any(k in subj for k in ("agent", "orchestrator", "resolver", "conflict")):
+        return "L12_agent"
+    if any(k in subj for k in ("auth", "gateway", "proxy", "envoy")):
+        return "L9_gateway"
+    if attr in {"sdk_version", "protocol", "endpoint", "api_version"} or any(k in subj for k in ("worker", "order", "notification", "billing", "service")):
+        return "L10_service"
+    if attr in {"role", "team", "owner", "ownership", "preference"} or any(k in subj for k in ("alice", "bob", "team", "user", "engineer")):
+        return "L15_org"
+    return "L16_policy"
 
 DEFAULT_SOURCE_CONFIDENCE: dict[str, float] = {
     "admin": 0.95,
