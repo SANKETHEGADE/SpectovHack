@@ -33,11 +33,12 @@ def test_seed_graph_as_of_retrieve_decisions_and_persistence(tmp_path: Path) -> 
     seed_res = client.post("/seed")
     assert seed_res.status_code == 200
     seed_data = seed_res.json()
-    assert seed_data["seeded"] == 9
-    assert seed_data["graph"]["summary"]["stale_risk"] >= 2
+    assert seed_data["seeded"] == 22
+    assert seed_data["graph"]["summary"]["stale_risk"] >= 4
+    assert len(seed_data["graph"]["summary"]["layers_summary"]) == 4
 
-    # Time-travel as of 2026-03-10 -> Server A is 3.10
-    as_of_mar = client.get("/as_of", params={"date": "2026-03-10", "subject": "Server A"})
+    # Time-travel as of 2026-03-15 -> Server A is 3.10
+    as_of_mar = client.get("/as_of", params={"date": "2026-03-15", "subject": "Server A"})
     assert as_of_mar.status_code == 200
     assert [m["value"] for m in as_of_mar.json()["memories"]] == ["3.10"]
 
@@ -50,8 +51,8 @@ def test_seed_graph_as_of_retrieve_decisions_and_persistence(tmp_path: Path) -> 
     assert ret_stage.status_code == 200
     assert ret_stage.json()["results"][0]["memory"]["value"] == "3.13"
 
-    # Provenance history on m1 (created -> reinforced -> superseded)
-    prov_res = client.get("/memory/m1/provenance")
+    # Provenance history on Server A (m3: created -> reinforced -> superseded)
+    prov_res = client.get("/memory/m3/provenance")
     assert prov_res.status_code == 200
     events = [p["event"] for p in prov_res.json()["provenance"]]
     assert "created" in events
@@ -61,7 +62,7 @@ def test_seed_graph_as_of_retrieve_decisions_and_persistence(tmp_path: Path) -> 
     # Audit log
     dec_res = client.get("/decisions")
     assert dec_res.status_code == 200
-    assert dec_res.json()["count"] == 9
+    assert dec_res.json()["count"] == 22
 
     # Test POST /memory with plain text
     post_res = client.post(
@@ -80,7 +81,7 @@ def test_seed_graph_as_of_retrieve_decisions_and_persistence(tmp_path: Path) -> 
     # Note: _make_offline_client created test_memorymesh.db; test persistence on its db path:
     reloaded = TestClient(create_app(db_path=tmp_path / "test_memorymesh.db", parser=parser, advisor=advisor))
     health = reloaded.get("/health").json()
-    assert health["decisions"] == 10
+    assert health["decisions"] == 23
     assert db_file.exists() is False  # sanity check only test_memorymesh.db used
 
     # Benchmark evaluation endpoint

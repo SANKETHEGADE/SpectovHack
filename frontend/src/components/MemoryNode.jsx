@@ -1,6 +1,13 @@
 import React from 'react';
 import { Handle, Position } from '@xyflow/react';
 
+const LAYER_SHORT = {
+  L1_infra: 'L1 Infra',
+  L2_data: 'L2 Data',
+  L3_service: 'L3 Service',
+  L4_policy: 'L4 Policy',
+};
+
 export default function MemoryNode({ data }) {
   const visualState =
     data.status === 'current' && data.stale_risk
@@ -18,7 +25,9 @@ export default function MemoryNode({ data }) {
     <div className={`mem-node status-${visualState}`}>
       <Handle type="target" position={Position.Left} style={{ background: '#475569' }} />
       <div className="mem-node-top">
-        <span className="mem-node-id">{data.id}</span>
+        <span className="mem-node-id">
+          {data.id}{data.layer ? ` · ${LAYER_SHORT[data.layer] || data.layer}` : ''}
+        </span>
         <span className={`mem-status-pill pill-${visualState}`}>
           {labelMap[visualState] || data.status}
         </span>

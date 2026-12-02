@@ -51,36 +51,54 @@ const QUICK_PROMPTS = [
   'Rumor says Server A uses Python 2.7 in production on 2026-04-10',
 ];
 
+const LAYER_ORDER = ['L1_infra', 'L2_data', 'L3_service', 'L4_policy'];
+const LAYER_LABELS = {
+  all: 'All Layers',
+  L1_infra: 'L1 Infra',
+  L2_data: 'L2 Data',
+  L3_service: 'L3 Services',
+  L4_policy: 'L4 Policy',
+};
+
 function layoutGraph(apiGraph) {
   const rawNodes = apiGraph?.nodes || [];
   const rawEdges = apiGraph?.edges || [];
 
-  // Group by subject rows and order horizontally by valid_from + id
-  const subjectOrder = [];
-  const bySubject = new Map();
-  for (const m of rawNodes) {
-    if (!bySubject.has(m.subject)) {
-      bySubject.set(m.subject, []);
-      subjectOrder.push(m.subject);
-    }
-    bySubject.get(m.subject).push(m);
-  }
-
+  // Group into 4 architectural layers vertically, and subjects/timeline horizontally
   const flowNodes = [];
-  subjectOrder.forEach((subject, rowIdx) => {
-    const items = bySubject
-      .get(subject)
-      .slice()
-      .sort((a, b) => (a.valid_from + a.id).localeCompare(b.valid_from + b.id));
+  let cursorY = 55;
 
-    items.forEach((mem, colIdx) => {
-      flowNodes.push({
-        id: mem.id,
-        type: 'memoryNode',
-        position: { x: 40 + colIdx * 300, y: 50 + rowIdx * 165 },
-        data: mem,
+  LAYER_ORDER.forEach((layerId) => {
+    const layerNodes = rawNodes.filter((n) => (n.layer || 'L3_service') === layerId);
+    if (layerNodes.length === 0) return;
+
+    const subjectOrder = [];
+    const bySubject = new Map();
+    for (const m of layerNodes) {
+      if (!bySubject.has(m.subject)) {
+        bySubject.set(m.subject, []);
+        subjectOrder.push(m.subject);
+      }
+      bySubject.get(m.subject).push(m);
+    }
+
+    subjectOrder.forEach((subject, rowIdx) => {
+      const items = bySubject
+        .get(subject)
+        .slice()
+        .sort((a, b) => (a.valid_from + a.id).localeCompare(b.valid_from + b.id));
+
+      items.forEach((mem, colIdx) => {
+        flowNodes.push({
+          id: mem.id,
+          type: 'memoryNode',
+          position: { x: 40 + colIdx * 290, y: cursorY + rowIdx * 145 },
+          data: mem,
+        });
       });
     });
+
+    cursorY += subjectOrder.length * 145 + 48;
   });
 
   const flowEdges = rawEdges.map((e) => {
@@ -120,6 +138,7 @@ export default function App() {
   });
   const [decisions, setDecisions] = useState([]);
   const [selectedDate, setSelectedDate] = useState(null);
+  const [selectedLayer, setSelectedLayer] = useState('all');
   const [selectedMemory, setSelectedMemory] = useState(null);
 
   const [activeTab, setActiveTab] = useState('add');
@@ -140,10 +159,10 @@ export default function App() {
   const [error, setError] = useState('');
 
   const loadState = useCallback(
-    async (asOfDate) => {
+    async (asOfDate, layerFilter) => {
       try {
         setError('');
-        const [g, d] = await Promise.all([fetchGraph(asOfDate), fetchDecisions()]);
+        const [g, d] = await Promise.all([fetchGraph(asOfDate, layerFilter), fetchDecisions()]);
         const { flowNodes, flowEdges } = layoutGraph(g);
         setNodes(flowNodes);
         setEdges(flowEdges);
@@ -161,8 +180,8 @@ export default function App() {
   );
 
   useEffect(() => {
-    loadState(selectedDate);
-  }, [loadState, selectedDate]);
+    loadState(selectedDate, selectedLayer);
+  }, [loadState, selectedDate, selectedLayer]);
 
   const timelineDates = useMemo(() => summary.timeline_dates || [], [summary]);
   const sliderIndex = selectedDate
@@ -174,8 +193,9 @@ export default function App() {
     setError('');
     try {
       setSelectedDate(null);
+      setSelectedLayer('all');
       await seedDemo();
-      await loadState(null);
+      await loadState(null, 'all');
     } catch (err) {
       setError(err.message);
     } finally {
@@ -188,11 +208,12 @@ export default function App() {
     setError('');
     try {
       setSelectedDate(null);
+      setSelectedLayer('all');
       setSelectedMemory(null);
       setRetrieveResults([]);
       setContextPack(null);
       await resetMesh();
-      await loadState(null);
+      await loadState(null, 'all');
     } catch (err) {
       setError(err.message);
     } finally {
@@ -215,7 +236,7 @@ export default function App() {
       });
       setInputText('');
       setSelectedDate(null);
-      await loadState(null);
+      await loadState(null, selectedLayer);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -339,6 +360,19 @@ export default function App() {
             <span className="legend-item"><span className="dot grey" /> Historical</span>
             <span className="legend-item"><span className="dot amber" /> Stale Risk</span>
             <span className="legend-item"><span className="dot red" /> Rejected</span>
+            <span style={{ borderLeft: '1px solid #33476b', paddingLeft: 8, display: 'inline-flex', gap: 4 }}>
+              {Object.entries(LAYER_LABELS).map(([lid, lbl]) => (
+                <button
+                  key={lid}
+                  type="button"
+                  className={`date-chip ${selectedLayer === lid ? 'active' : ''}`}
+                  style={{ padding: '2px 7px', fontSize: 10 }}
+                  onClick={() => setSelectedLayer(lid)}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </span>
           </div>
 
           {nodes.length === 0 && (
@@ -623,31 +657,34 @@ export default function App() {
                 {modelInfo && (
                   <div className="decision-card">
                     <div className="card-header">
-                      <strong style={{ color: '#c4b5fd' }}>Self-Trained Local ML Stack</strong>
+                      <strong style={{ color: '#c4b5fd' }}>PyTorch Multi-Layer Deep Neural Stack</strong>
                       <span className="action-badge badge-MODIFY">
-                        Zero API Needed
+                        {(modelInfo.total_neural_parameters || 0).toLocaleString()} params · {modelInfo.total_neural_layers || 0} layers
                       </span>
                     </div>
                     <div style={{ fontSize: 12, color: '#cbd5e1' }}>
                       {modelInfo.architecture}
                     </div>
-                    {modelInfo.local_nl_model && (
+                    {modelInfo.torch_nl_model && (
                       <div className="meta-row">
-                        <span>NL Attribute Acc: <strong>{Math.round((modelInfo.local_nl_model.attribute_test_accuracy || 0) * 100)}%</strong></span>
-                        <span>NL Context Acc: <strong>{Math.round((modelInfo.local_nl_model.context_test_accuracy || 0) * 100)}%</strong></span>
-                        <span>Corpus: <strong>{modelInfo.local_nl_model.corpus_size} sentences</strong></span>
+                        <span>MemoryNLNet ({modelInfo.torch_nl_model.num_layers} layers, {(modelInfo.torch_nl_model.trainable_parameters || 0).toLocaleString()} params):</span>
+                        <span>Attr Acc: <strong>{Math.round((modelInfo.torch_nl_model.attribute_test_accuracy || 0) * 100)}%</strong></span>
+                        <span>Ctx Acc: <strong>{Math.round((modelInfo.torch_nl_model.context_test_accuracy || 0) * 100)}%</strong></span>
+                        <span>Intent Acc: <strong>{Math.round((modelInfo.torch_nl_model.intent_test_accuracy || 0) * 100)}%</strong></span>
                       </div>
                     )}
-                    <div className="meta-row">
-                      <span>Best Conflict Model: <strong>{modelInfo.local_ml_model?.model_type}</strong></span>
-                      <span>Test Acc: <strong>{Math.round((modelInfo.local_ml_model?.test_accuracy || 0) * 100)}%</strong></span>
-                      <span>Macro F1: <strong>{modelInfo.local_ml_model?.test_macro_f1}</strong></span>
-                    </div>
+                    {modelInfo.torch_conflict_model && (
+                      <div className="meta-row">
+                        <span>MemoryConflictNet ({modelInfo.torch_conflict_model.num_layers} layers, {(modelInfo.torch_conflict_model.trainable_parameters || 0).toLocaleString()} params):</span>
+                        <span>Test Acc: <strong>{Math.round((modelInfo.torch_conflict_model.test_accuracy || 0) * 100)}%</strong></span>
+                        <span>Macro F1: <strong>{modelInfo.torch_conflict_model.test_macro_f1}</strong></span>
+                      </div>
+                    )}
                     {modelInfo.local_ml_model?.model_comparison && (
                       <table className="eval-table" style={{ marginTop: 6 }}>
                         <thead>
                           <tr>
-                            <th>Trained Model</th>
+                            <th>Model Benchmark</th>
                             <th>Train Acc</th>
                             <th>Test Acc</th>
                             <th>Macro F1</th>

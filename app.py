@@ -17,6 +17,8 @@ from eval.evaluate import run_evaluation
 from llm_parser import GeminiMemoryParser
 from nl_extractor_model import LocalMemoryExtractor
 from seed_demo import seed_mesh
+from torch_conflict_net import TorchConflictResolver
+from torch_nl_net import TorchNLExtractor
 
 try:
     from dotenv import load_dotenv
@@ -49,6 +51,8 @@ def create_app(
     advisor: ConflictAdvisor | None = None,
     ml_classifier: LocalConflictClassifier | None = None,
     nl_extractor: LocalMemoryExtractor | None = None,
+    torch_conflict: TorchConflictResolver | None = None,
+    torch_nl: TorchNLExtractor | None = None,
 ) -> FastAPI:
     """Create a configured FastAPI application instance."""
     app = FastAPI(
@@ -71,11 +75,15 @@ def create_app(
     llm_advisor = advisor or ConflictAdvisor()
     local_ml = ml_classifier or LocalConflictClassifier()
     local_nl = nl_extractor or LocalMemoryExtractor()
+    deep_conflict = torch_conflict or TorchConflictResolver()
+    deep_nl = torch_nl or TorchNLExtractor()
 
     app.state.store = store
     app.state.mesh = mesh
     app.state.ml_classifier = local_ml
     app.state.nl_extractor = local_nl
+    app.state.torch_conflict = deep_conflict
+    app.state.torch_nl = deep_nl
 
     def _make_second_opinion_hook(*, allow_llm: bool) -> Any:
         def _hook(
@@ -84,11 +92,16 @@ def create_app(
             rule_action: str,
             rule_reason: str,
         ) -> tuple[str, str, str]:
+            deep_pred = deep_conflict.predict(incoming, existing[-1]) if existing else None
             ml_pred = local_ml.predict(incoming, existing[-1]) if existing else None
             ml_fallback_action = rule_action
             ml_fallback_reason = rule_reason
             ml_decider = "rules_override"
-            if ml_pred and ml_pred["probability"] >= 0.65:
+            if deep_pred and deep_pred["probability"] >= 0.60:
+                ml_fallback_action = deep_pred["action"]
+                ml_fallback_reason = deep_pred["reason"]
+                ml_decider = "pytorch_net"
+            elif ml_pred and ml_pred["probability"] >= 0.65:
                 ml_fallback_action = ml_pred["action"]
                 ml_fallback_reason = ml_pred["reason"]
                 ml_decider = "local_ml"
@@ -157,21 +170,21 @@ def create_app(
                     parsed_mem = outcome.memory
                     extractor = "gemini"
                 else:
-                    parsed_mem, _ = local_nl.parse(
+                    parsed_mem, _ = deep_nl.parse(
                         payload.text,
                         default_context=default_ctx,
                         default_source=default_src,
                         reference_date=payload.date,
                     )
-                    extractor = "local_ml_parser"
+                    extractor = "pytorch_nl_net"
             else:
-                parsed_mem, _ = local_nl.parse(
+                parsed_mem, _ = deep_nl.parse(
                     payload.text,
                     default_context=default_ctx,
                     default_source=default_src,
                     reference_date=payload.date,
                 )
-                extractor = "local_ml_parser"
+                extractor = "pytorch_nl_net"
 
             subject = payload.subject or parsed_mem.subject
             attribute = payload.attribute or parsed_mem.attribute
@@ -237,11 +250,12 @@ def create_app(
     def get_graph(
         as_of: str | None = Query(default=None, description="Optional YYYY-MM-DD snapshot date"),
         date: str | None = Query(default=None, description="Alias for as_of"),
+        layer: str | None = Query(default=None, description="Optional layer filter: L1_infra, L2_data, L3_service, L4_policy"),
     ) -> dict[str, Any]:
         current_mesh: MemoryMesh = app.state.mesh
         target = as_of or date
         try:
-            return current_mesh.graph(as_of=target)
+            return current_mesh.graph(as_of=target, layer=layer)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=f"Invalid date: {exc}") from exc
 
@@ -335,11 +349,29 @@ def create_app(
 
     @app.get("/model-info")
     def model_info() -> dict[str, Any]:
+        total_deep_params = int(deep_conflict.metadata.get("trainable_parameters", 0)) + int(
+            deep_nl.metadata.get("trainable_parameters", 0)
+        )
+        total_deep_layers = int(deep_conflict.metadata.get("num_layers", 0)) + int(
+            deep_nl.metadata.get("num_layers", 0)
+        )
+        combined_comparison = list(local_ml.metadata.get("model_comparison", [])) + [
+            {
+                "model": f"PyTorch MemoryConflictNet ({deep_conflict.metadata.get('trainable_parameters', 0):,} params, {deep_conflict.metadata.get('num_layers', 0)} layers)",
+                "train_accuracy": deep_conflict.metadata.get("train_accuracy"),
+                "test_accuracy": deep_conflict.metadata.get("test_accuracy"),
+                "test_macro_f1": deep_conflict.metadata.get("test_macro_f1"),
+            }
+        ]
         return {
-            "mode": "self_trained_local_ml",
-            "architecture": "Self-Trained Local ML Stack (TF-IDF NL Extractor + ML Conflict Classifier + Temporal Rules)",
+            "mode": "self_trained_deep_learning",
+            "architecture": "PyTorch Multi-Layer Deep Neural Stack (MemoryNLNet + MemoryConflictNet) + Temporal Graph Rules",
+            "total_neural_parameters": total_deep_params,
+            "total_neural_layers": total_deep_layers,
+            "torch_conflict_model": deep_conflict.metadata,
+            "torch_nl_model": deep_nl.metadata,
             "local_nl_model": local_nl.metadata,
-            "local_ml_model": local_ml.metadata,
+            "local_ml_model": {**local_ml.metadata, "model_comparison": combined_comparison},
             "llm_parser_model": llm_parser.model,
             "llm_advisor_model": llm_advisor.model,
         }

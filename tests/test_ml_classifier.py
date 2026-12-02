@@ -99,4 +99,4 @@ def test_model_info_and_context_pack_endpoints(tmp_path: Path) -> None:
     )
     assert amb_res.status_code == 200
     assert amb_res.json()["ambiguous"] is True
-    assert amb_res.json()["decided_by"] in ("local_ml", "rules_override")
+    assert amb_res.json()["decided_by"] in ("pytorch_net", "local_ml", "rules_override")

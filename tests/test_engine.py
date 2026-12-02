@@ -153,6 +153,8 @@ def test_seed_mesh_runs_all_scenarios() -> None:
     actions = {r["action"] for r in results}
     assert {"ADD", "REINFORCE", "COEXIST", "REJECT", "MODIFY", "REPLACE"}.issubset(actions)
     g = mesh.graph()
-    assert g["summary"]["stale_risk"] >= 2
-    assert g["summary"]["rejected"] >= 1
-    assert g["summary"]["historical"] >= 2
+    assert g["summary"]["total"] >= 20
+    assert g["summary"]["stale_risk"] >= 4
+    assert g["summary"]["rejected"] >= 2
+    assert g["summary"]["historical"] >= 3
+    assert all(count >= 1 for count in g["summary"]["layers_summary"].values())

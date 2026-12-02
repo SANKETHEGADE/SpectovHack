@@ -11,6 +11,8 @@ from conflict_advisor import ConflictAdvisor
 from conflict_classifier import LocalConflictClassifier
 from llm_parser import GeminiMemoryParser
 from nl_extractor_model import LocalMemoryExtractor, train_and_save_nl_extractor
+from torch_conflict_net import TorchConflictResolver
+from torch_nl_net import TorchNLExtractor
 
 
 def test_nl_extractor_trains_and_predicts_paraphrased_attributes(tmp_path: Path) -> None:
@@ -69,8 +71,10 @@ def test_custom_model_api_runs_zero_api_key_mode(tmp_path: Path) -> None:
     )
 
     info = client.get("/model-info").json()
-    assert info["mode"] == "self_trained_local_ml"
-    assert len(info["local_ml_model"]["model_comparison"]) == 3
+    assert info["mode"] == "self_trained_deep_learning"
+    assert info["total_neural_parameters"] >= 3_000_000
+    assert info["total_neural_layers"] >= 25
+    assert len(info["local_ml_model"]["model_comparison"]) == 4
     assert info["local_nl_model"]["attribute_test_accuracy"] >= 0.90
 
     res = client.post(
@@ -79,6 +83,34 @@ def test_custom_model_api_runs_zero_api_key_mode(tmp_path: Path) -> None:
     )
     assert res.status_code == 200
     body = res.json()
-    assert body["extractor"] == "local_ml_parser"
+    assert body["extractor"] == "pytorch_nl_net"
     assert body["memory"]["attribute"] == "python_version"
     assert body["memory"]["context"] == "production"
+
+    # Layer filtering on seeded 4-layer graph
+    client.post("/seed")
+    l1 = client.get("/graph", params={"layer": "L1_infra"}).json()
+    assert l1["summary"]["total"] >= 3
+    assert all(n["layer"] == "L1_infra" for n in l1["nodes"])
+
+
+def test_pytorch_deep_models_loaded_and_accurate() -> None:
+    deep_conflict = TorchConflictResolver()
+    deep_nl = TorchNLExtractor()
+
+    assert deep_conflict.metadata["trainable_parameters"] >= 1_500_000
+    assert deep_conflict.metadata["test_accuracy"] >= 0.95
+    assert deep_nl.metadata["trainable_parameters"] >= 1_500_000
+    assert deep_nl.metadata["attribute_test_accuracy"] >= 0.90
+
+    pred = deep_conflict.predict(
+        {"value": "3.12", "context": "production", "date": "2026-09-01", "confidence": 0.95, "source": "devops"},
+        {"value": "3.10", "context": "production", "date": "2026-01-15", "confidence": 0.90, "source": "devops"},
+    )
+    assert pred["action"] == "REPLACE"
+    assert 0.0 <= pred["certainty"] <= 1.0
+
+    nl_parsed, nl_preds = deep_nl.parse("Server A switched over to Python 3.12 on prod", reference_date="2026-12-02")
+    assert nl_parsed.subject == "Server A"
+    assert nl_parsed.attribute == "python_version"
+    assert nl_preds["intent"] == "migration"

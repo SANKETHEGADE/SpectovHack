@@ -18,8 +18,11 @@ async function request(path, options = {}) {
   return res.json();
 }
 
-export function fetchGraph(asOf) {
-  const qs = asOf ? `?as_of=${encodeURIComponent(asOf)}` : '';
+export function fetchGraph(asOf, layer) {
+  const params = new URLSearchParams();
+  if (asOf) params.set('as_of', asOf);
+  if (layer && layer !== 'all') params.set('layer', layer);
+  const qs = params.toString() ? `?${params.toString()}` : '';
   return request(`/graph${qs}`);
 }
 

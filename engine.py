@@ -22,6 +22,30 @@ from typing import Any, Callable
 VALID_STATUSES = ("current", "historical", "rejected")
 VALID_ACTIONS = ("ADD", "REINFORCE", "REPLACE", "MODIFY", "COEXIST", "REJECT")
 
+GRAPH_LAYERS: tuple[dict[str, str], ...] = (
+    {"id": "L1_infra", "label": "L1 · Infrastructure & Cloud"},
+    {"id": "L2_data", "label": "L2 · Data, Cache & Security"},
+    {"id": "L3_service", "label": "L3 · Services & AI Agents"},
+    {"id": "L4_policy", "label": "L4 · Org, Policy & Governance"},
+)
+
+_L1_ATTRIBUTES = {"region", "cloud_provider", "python_version", "runtime", "os", "port", "replicas", "gpu", "cluster_version", "ingress"}
+_L2_ATTRIBUTES = {"database", "postgres_version", "mysql_version", "cache", "broker", "tls_version", "backup", "format", "storage"}
+_L3_ATTRIBUTES = {"framework", "sdk_version", "protocol", "endpoint", "model", "pipeline", "rate_limit", "api_version"}
+
+
+def infer_memory_layer(subject: str, attribute: str) -> str:
+    """Map a memory to one of the 4 architectural graph layers."""
+    attr = _normalize_attribute(attribute)
+    subj = _normalize_key(subject)
+    if attr in _L1_ATTRIBUTES or any(k in subj for k in ("server", "cluster", "region", "cloud", "vpc", "k8s", "node", "gpu")):
+        return "L1_infra"
+    if attr in _L2_ATTRIBUTES or any(k in subj for k in ("db", "database", "cache", "redis", "vault", "bus", "kafka", "storage")):
+        return "L2_data"
+    if attr in _L3_ATTRIBUTES or any(k in subj for k in ("service", "worker", "api", "agent", "gateway", "orchestrator", "limiter")):
+        return "L3_service"
+    return "L4_policy"
+
 DEFAULT_SOURCE_CONFIDENCE: dict[str, float] = {
     "admin": 0.95,
     "devops": 0.92,
@@ -973,9 +997,10 @@ class MemoryMesh:
             "prompt_block": "\n".join(lines),
         }
 
-    def graph(self, *, as_of: str | dt.date | None = None) -> dict[str, Any]:
-        """Export nodes and edges for visualization, optionally snapped to an `as_of` date."""
+    def graph(self, *, as_of: str | dt.date | None = None, layer: str | None = None) -> dict[str, Any]:
+        """Export nodes and edges for visualization, optionally snapped to `as_of` and filtered by `layer`."""
         target_date = _normalize_date(as_of) if as_of is not None else None
+        layer_filter = (layer or "").strip() or None
         nodes: list[dict[str, Any]] = []
         visible_ids: set[str] = set()
 
@@ -983,7 +1008,12 @@ class MemoryMesh:
             if target_date is not None and mem.valid_from > target_date:
                 continue
 
+            mem_layer = infer_memory_layer(mem.subject, mem.attribute)
+            if layer_filter and mem_layer != layer_filter:
+                continue
+
             node_dict = mem.to_dict()
+            node_dict["layer"] = mem_layer
             if target_date is not None:
                 if mem.status == "rejected":
                     node_dict["status"] = "rejected"
@@ -1011,6 +1041,10 @@ class MemoryMesh:
         ]
 
         all_dates = sorted({m.valid_from for m in self.memories.values()})
+        layers_summary = {
+            layer_def["id"]: sum(1 for n in nodes if n["layer"] == layer_def["id"])
+            for layer_def in GRAPH_LAYERS
+        }
         summary = {
             "total": len(nodes),
             "current": sum(1 for n in nodes if n["status"] == "current"),
@@ -1020,6 +1054,8 @@ class MemoryMesh:
             "edges": len(edges),
             "timeline_dates": all_dates,
             "as_of": target_date,
+            "layers": list(GRAPH_LAYERS),
+            "layers_summary": layers_summary,
         }
         return {"nodes": nodes, "edges": edges, "summary": summary}
 
