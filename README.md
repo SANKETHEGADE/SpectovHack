@@ -1,10 +1,10 @@
-# MemoryMesh (SNH-AI-03) — Deep Neural & Multi-Layer Branch (`custom-model`)
+# MemoryMesh (SNH-AI-03) — Deep Neural & 8-Layer Branch (`custom-model`)
 
 > **Branch Comparison:**
-> - `custom-model` (this branch): **4.19M-Parameter Self-Trained PyTorch Deep Neural Stack + 4-Layer Enterprise Memory Graph** — runs with **zero external API keys** using:
->   1. `MemoryNLNet` (`torch_nl_net.py`): **2,198,453 params, 13 layers** (Embedding → Multi-Scale Conv1d → 4-Head Self-Attention → AttentionPool → 3 Residual Blocks → 3 Multi-Task Heads: Attribute `92.9%`, Context `92.9%`, Intent `97.6%`).
->   2. `MemoryConflictNet` (`torch_conflict_net.py`): **1,995,367 params, 16 layers** (Siamese Multi-Scale Conv1d + Self-Attention → Interaction Layer → Tabular Branch → 4 Residual Highway Blocks → Dual Action/Certainty Heads, `100%` test accuracy on 540 pairs).
->   3. **4-Layer Enterprise Graph** (`L1 Infra` → `L2 Data` → `L3 Services` → `L4 Policy`) with 22 scenarios and 4-hop transitive `stale_risk` cascades.
+> - `custom-model` (this branch): **5.39M-Parameter Self-Trained PyTorch Deep Neural Stack (47 layers) + 8-Layer Enterprise Memory Graph** — runs with **zero external API keys** using:
+>   1. `MemoryNLNet` (`torch_nl_net.py`): **2,861,493 params, 23 layers** (Embedding → Multi-Scale Conv1d → 4-Head Self-Attention → AttentionPool → 8 Residual Blocks → 3 Multi-Task Heads: Attribute `90.5%`, Context `90.5%`, Intent `100.0%`).
+>   2. `MemoryConflictNet` (`torch_conflict_net.py`): **2,525,799 params, 24 layers** (Siamese Multi-Scale Conv1d + Self-Attention → Interaction Layer → Tabular Branch → 8 Residual Highway Blocks → Dual Action/Certainty Heads, `100%` test accuracy on 540 pairs).
+>   3. **8-Layer Enterprise Graph** (`L1 Cloud` → `L2 Compute` → `L3 Data` → `L4 Security` → `L5 Services` → `L6 AI Agents` → `L7 Org` → `L8 Policy`) with 25 scenarios and 8-layer transitive `stale_risk` cascades.
 > - `main`: **Gemini Flash API Edition** — uses Gemini Flash API (`GEMINI_API_KEY` in `.env`) as primary parser and conflict second-opinion, with local ML & rules as fallbacks.
 
 **Conflict-Aware, Temporally Valid, Provenance-Tracked Long-Term AI Memory**
@@ -69,9 +69,9 @@ Comparison between a naive append-only `Store -> Retrieve` baseline and `MemoryM
 
 ## Project Structure
 
-- `engine.py` — Pure Python stdlib core (`Memory`, `MemoryMesh`, 4-layer graph ontology, conflict rules, 4-hop cascade, `as_of`, `retrieve`, `build_context_pack`, `graph`)
-- `torch_conflict_net.py` — PyTorch Siamese Multi-Scale Conv + Self-Attention + 4-Residual-Block network (`models/conflict_net.pt`, ~2.00M params, 16 layers)
-- `torch_nl_net.py` — PyTorch Multi-Task Conv + Self-Attention + 3-Residual-Block NL parser (`models/nl_net.pt`, ~2.20M params, 13 layers)
+- `engine.py` — Pure Python stdlib core (`Memory`, `MemoryMesh`, 8-layer graph ontology, conflict rules, multi-hop cascade, `as_of`, `retrieve`, `build_context_pack`, `graph`)
+- `torch_conflict_net.py` — PyTorch Siamese Multi-Scale Conv + Self-Attention + 8-Residual-Block network (`models/conflict_net.pt`, ~2.53M params, 24 layers)
+- `torch_nl_net.py` — PyTorch Multi-Task Conv + Self-Attention + 8-Residual-Block NL parser (`models/nl_net.pt`, ~2.86M params, 23 layers)
 - `conflict_classifier.py` & `nl_extractor_model.py` — scikit-learn TF-IDF / LogReg / RandomForest / MLP baselines (`models/*.joblib`)
 - `llm_parser.py` — Gemini Flash strict JSON parser with retry + regex/rule fallback
 - `conflict_advisor.py` — Gemini Flash ambiguous-conflict second opinion with rule override

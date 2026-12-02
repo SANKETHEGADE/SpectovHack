@@ -1,11 +1,15 @@
-"""Deterministic 4-layer enterprise scripted scenarios for MemoryMesh.
+"""Deterministic 8-layer enterprise scripted scenarios for MemoryMesh.
 
-Spans 22 events producing 20+ graph nodes across 4 architectural layers:
-- L1 Infrastructure & Cloud
-- L2 Data, Cache & Security
-- L3 Services & AI Agents
-- L4 Org, Policy & Governance
-Demonstrates ADD, REINFORCE, COEXIST, REJECT, MODIFY, REPLACE, and 4-hop stale_risk cascades.
+Spans 25 events producing 24+ graph nodes across 8 architectural layers:
+- L1 Cloud & Network
+- L2 Compute & Runtime
+- L3 Data & Cache
+- L4 Messaging & Security
+- L5 Core Microservices
+- L6 AI Agents & Models
+- L7 Org & Ownership
+- L8 Policy, SLA & Compliance
+Demonstrates ADD, REINFORCE, COEXIST, REJECT, MODIFY, REPLACE, and 8-layer transitive stale_risk cascades.
 """
 
 from __future__ import annotations
@@ -15,9 +19,9 @@ from typing import Any
 from engine import MemoryMesh
 
 DEMO_SCENARIOS: list[dict[str, Any]] = [
-    # --- L1: Infrastructure & Cloud ---
+    # --- L1: Cloud & Network ---
     {
-        "scenario": "L1 Infra: Cloud Region",
+        "scenario": "L1 Cloud: Cloud Region",
         "input_text": "Cloud Region deployed in us-east-1 in production on 2026-01-05, reported by admin.",
         "subject": "Cloud Region",
         "attribute": "region",
@@ -29,8 +33,21 @@ DEMO_SCENARIOS: list[dict[str, Any]] = [
         "depends_on": [],
     },
     {
-        "scenario": "L1 Infra: Kubernetes Setup",
-        "input_text": "Kubernetes Cluster uses v1.29 in production on 2026-01-10; depends on Cloud Region.",
+        "scenario": "L1 Cloud: VPC Network",
+        "input_text": "VPC Network CIDR is 10.20.0.0/16 in production on 2026-01-07; depends on Cloud Region.",
+        "subject": "VPC Network",
+        "attribute": "cidr",
+        "value": "10.20.0.0/16",
+        "context": "production",
+        "source": "admin",
+        "date": "2026-01-07",
+        "confidence": 0.95,
+        "depends_on": ["Cloud Region"],
+    },
+    # --- L2: Compute & Runtime ---
+    {
+        "scenario": "L2 Compute: Kubernetes Cluster",
+        "input_text": "Kubernetes Cluster uses v1.29 in production on 2026-01-10; depends on VPC Network.",
         "subject": "Kubernetes Cluster",
         "attribute": "cluster_version",
         "value": "v1.29",
@@ -38,10 +55,10 @@ DEMO_SCENARIOS: list[dict[str, Any]] = [
         "source": "devops",
         "date": "2026-01-10",
         "confidence": 0.92,
-        "depends_on": ["Cloud Region"],
+        "depends_on": ["VPC Network"],
     },
     {
-        "scenario": "L1 Infra: Server A Baseline",
+        "scenario": "L2 Compute: Server A Baseline",
         "input_text": "Server A uses Python 3.10 in production on 2026-01-15; depends on Kubernetes Cluster.",
         "subject": "Server A",
         "attribute": "python_version",
@@ -52,10 +69,10 @@ DEMO_SCENARIOS: list[dict[str, Any]] = [
         "confidence": 0.90,
         "depends_on": ["Kubernetes Cluster"],
     },
-    # --- L2: Data, Cache & Security ---
+    # --- L3: Data & Cache ---
     {
-        "scenario": "L2 Data: Payment Gateway DB",
-        "input_text": "Payment Gateway DB uses PostgreSQL 16 in production on 2026-01-20; depends on Cloud Region.",
+        "scenario": "L3 Data: Payment Gateway DB",
+        "input_text": "Payment Gateway DB uses PostgreSQL 16 in production on 2026-01-20; depends on VPC Network.",
         "subject": "Payment Gateway DB",
         "attribute": "database",
         "value": "PostgreSQL 16",
@@ -63,10 +80,10 @@ DEMO_SCENARIOS: list[dict[str, Any]] = [
         "source": "admin",
         "date": "2026-01-20",
         "confidence": 0.95,
-        "depends_on": ["Cloud Region"],
+        "depends_on": ["VPC Network"],
     },
     {
-        "scenario": "L2 Data: Session Cache",
+        "scenario": "L3 Data: Session Cache",
         "input_text": "Session Cache uses Redis 6 in production on 2026-01-25; depends on Server A.",
         "subject": "Session Cache",
         "attribute": "cache",
@@ -77,8 +94,9 @@ DEMO_SCENARIOS: list[dict[str, Any]] = [
         "confidence": 0.90,
         "depends_on": ["Server A"],
     },
+    # --- L4: Messaging & Security ---
     {
-        "scenario": "L2 Data: Event Bus",
+        "scenario": "L4 Security: Event Bus",
         "input_text": "Event Bus uses RabbitMQ 3.11 in production on 2026-01-28; depends on Kubernetes Cluster.",
         "subject": "Event Bus",
         "attribute": "broker",
@@ -90,7 +108,7 @@ DEMO_SCENARIOS: list[dict[str, Any]] = [
         "depends_on": ["Kubernetes Cluster"],
     },
     {
-        "scenario": "L2 Security: Secrets Vault",
+        "scenario": "L4 Security: Secrets Vault",
         "input_text": "Secrets Vault enforces TLS 1.3 in production on 2026-02-01; depends on Cloud Region.",
         "subject": "Secrets Vault",
         "attribute": "tls_version",
@@ -101,9 +119,9 @@ DEMO_SCENARIOS: list[dict[str, Any]] = [
         "confidence": 0.96,
         "depends_on": ["Cloud Region"],
     },
-    # --- L3: Services & AI Agents ---
+    # --- L5: Core Microservices ---
     {
-        "scenario": "L3 Service: Auth Service",
+        "scenario": "L5 Service: Auth Service",
         "input_text": "Auth Service uses FastAPI 0.110 in production on 2026-02-05; depends on Server A, Session Cache, Secrets Vault.",
         "subject": "Auth Service",
         "attribute": "framework",
@@ -115,7 +133,7 @@ DEMO_SCENARIOS: list[dict[str, Any]] = [
         "depends_on": ["Server A", "Session Cache", "Secrets Vault"],
     },
     {
-        "scenario": "L3 Service: Billing Worker",
+        "scenario": "L5 Service: Billing Worker",
         "input_text": "Billing Worker runs Python SDK 2.1 in production on 2026-02-10; depends on Auth Service, Payment Gateway DB.",
         "subject": "Billing Worker",
         "attribute": "sdk_version",
@@ -127,7 +145,7 @@ DEMO_SCENARIOS: list[dict[str, Any]] = [
         "depends_on": ["Auth Service", "Payment Gateway DB"],
     },
     {
-        "scenario": "L3 Service: Order API",
+        "scenario": "L5 Service: Order API",
         "input_text": "Order API uses OAuth2 JWT in production on 2026-02-14; depends on Auth Service, Event Bus.",
         "subject": "Order API",
         "attribute": "protocol",
@@ -138,9 +156,22 @@ DEMO_SCENARIOS: list[dict[str, Any]] = [
         "confidence": 0.90,
         "depends_on": ["Auth Service", "Event Bus"],
     },
+    # --- L6: AI Agents & Models ---
     {
-        "scenario": "L3 Agent: AI Agent Orchestrator",
-        "input_text": "AI Agent Orchestrator uses MemoryMesh Graph v2 in production on 2026-02-18; depends on Order API, Auth Service.",
+        "scenario": "L6 Agent: Embedding Pipeline",
+        "input_text": "Embedding Pipeline uses MemoryNLNet v1 in production on 2026-02-16; depends on Server A.",
+        "subject": "Embedding Pipeline",
+        "attribute": "pipeline",
+        "value": "MemoryNLNet v1",
+        "context": "production",
+        "source": "official",
+        "date": "2026-02-16",
+        "confidence": 0.92,
+        "depends_on": ["Server A"],
+    },
+    {
+        "scenario": "L6 Agent: AI Agent Orchestrator",
+        "input_text": "AI Agent Orchestrator uses MemoryMesh Graph v2 in production on 2026-02-18; depends on Order API, Embedding Pipeline.",
         "subject": "AI Agent Orchestrator",
         "attribute": "model",
         "value": "MemoryMesh Graph v2",
@@ -148,11 +179,11 @@ DEMO_SCENARIOS: list[dict[str, Any]] = [
         "source": "official",
         "date": "2026-02-18",
         "confidence": 0.93,
-        "depends_on": ["Order API", "Auth Service"],
+        "depends_on": ["Order API", "Embedding Pipeline"],
     },
-    # --- L4: Org, Policy & Governance ---
+    # --- L7: Org & Ownership ---
     {
-        "scenario": "L4 Org: Lead Engineer",
+        "scenario": "L7 Org: Lead Engineer",
         "input_text": "Alice role is Senior Engineer at work on 2026-02-20.",
         "subject": "Alice",
         "attribute": "role",
@@ -164,7 +195,20 @@ DEMO_SCENARIOS: list[dict[str, Any]] = [
         "depends_on": [],
     },
     {
-        "scenario": "L4 Policy: SOC2 Compliance",
+        "scenario": "L7 Org: Platform Team Owner",
+        "input_text": "Platform Team owns Core SRE Rotation at work on 2026-02-22; depends on Alice.",
+        "subject": "Platform Team",
+        "attribute": "team",
+        "value": "Core SRE Rotation",
+        "context": "work",
+        "source": "admin",
+        "date": "2026-02-22",
+        "confidence": 0.92,
+        "depends_on": ["Alice"],
+    },
+    # --- L8: Policy, SLA & Compliance ---
+    {
+        "scenario": "L8 Policy: SOC2 Compliance",
         "input_text": "SOC2 Compliance Policy requires Encrypted Audit Trail in production on 2026-02-25; depends on Secrets Vault, Payment Gateway DB.",
         "subject": "SOC2 Compliance",
         "attribute": "compliance",
@@ -176,8 +220,8 @@ DEMO_SCENARIOS: list[dict[str, Any]] = [
         "depends_on": ["Secrets Vault", "Payment Gateway DB"],
     },
     {
-        "scenario": "L4 Policy: On-Call Runbook",
-        "input_text": "On-Call Runbook SLA is 15-min PagerDuty Escalation in production on 2026-03-01; depends on AI Agent Orchestrator, Alice.",
+        "scenario": "L8 Policy: On-Call Runbook",
+        "input_text": "On-Call Runbook SLA is 15-min Escalation in production on 2026-03-01; depends on AI Agent Orchestrator, Platform Team.",
         "subject": "On-Call Runbook",
         "attribute": "sla",
         "value": "15-min Escalation",
@@ -185,11 +229,11 @@ DEMO_SCENARIOS: list[dict[str, Any]] = [
         "source": "official",
         "date": "2026-03-01",
         "confidence": 0.92,
-        "depends_on": ["AI Agent Orchestrator", "Alice"],
+        "depends_on": ["AI Agent Orchestrator", "Platform Team"],
     },
-    # --- Conflict & Evolution Scenarios across all 4 layers ---
+    # --- Conflict & Evolution Scenarios across all 8 layers ---
     {
-        "scenario": "Reinforce (L1): Corroborate Server A",
+        "scenario": "Reinforce (L2): Corroborate Server A",
         "input_text": "Monitoring confirms Server A uses Python 3.10 in production on 2026-03-10.",
         "subject": "Server A",
         "attribute": "python_version",
@@ -201,7 +245,7 @@ DEMO_SCENARIOS: list[dict[str, Any]] = [
         "depends_on": [],
     },
     {
-        "scenario": "Coexist (L1): Staging Python 3.13",
+        "scenario": "Coexist (L2): Staging Python 3.13",
         "input_text": "Server A uses Python 3.13 in staging on 2026-04-01, reported by devops.",
         "subject": "Server A",
         "attribute": "python_version",
@@ -213,7 +257,7 @@ DEMO_SCENARIOS: list[dict[str, Any]] = [
         "depends_on": [],
     },
     {
-        "scenario": "Coexist (L3): EU Compliance Region",
+        "scenario": "Coexist (L6): EU Compliance Agent",
         "input_text": "AI Agent Orchestrator uses MemoryMesh EU-Isolated in eu_prod on 2026-04-05, reported by official.",
         "subject": "AI Agent Orchestrator",
         "attribute": "model",
@@ -225,7 +269,7 @@ DEMO_SCENARIOS: list[dict[str, Any]] = [
         "depends_on": [],
     },
     {
-        "scenario": "Reject (L1): Rumor Python 2.7",
+        "scenario": "Reject (L2): Rumor Python 2.7",
         "input_text": "Rumor says Server A uses Python 2.7 in production on 2026-04-12.",
         "subject": "Server A",
         "attribute": "python_version",
@@ -237,7 +281,7 @@ DEMO_SCENARIOS: list[dict[str, Any]] = [
         "depends_on": [],
     },
     {
-        "scenario": "Reject (L2): Stale Vault Downgrade",
+        "scenario": "Reject (L4): Stale Vault Downgrade",
         "input_text": "Unverified report says Secrets Vault uses TLS 1.0 in production on 2026-04-20.",
         "subject": "Secrets Vault",
         "attribute": "tls_version",
@@ -249,7 +293,7 @@ DEMO_SCENARIOS: list[dict[str, Any]] = [
         "depends_on": [],
     },
     {
-        "scenario": "Modify (L2): Multi-AZ HA Refinement",
+        "scenario": "Modify (L3): Multi-AZ HA Refinement",
         "input_text": "Payment Gateway DB uses PostgreSQL 16 (Multi-AZ HA) in production on 2026-06-15, reported by admin.",
         "subject": "Payment Gateway DB",
         "attribute": "database",
@@ -261,7 +305,7 @@ DEMO_SCENARIOS: list[dict[str, Any]] = [
         "depends_on": [],
     },
     {
-        "scenario": "Replace (L4): Alice Promotion",
+        "scenario": "Replace (L7): Alice Promotion",
         "input_text": "Alice promoted to Staff Engineer at work on 2026-07-01, reported by admin.",
         "subject": "Alice",
         "attribute": "role",
@@ -273,7 +317,7 @@ DEMO_SCENARIOS: list[dict[str, Any]] = [
         "depends_on": [],
     },
     {
-        "scenario": "Replace + 4-Hop Cascade (L1 -> L2 -> L3 -> L4)",
+        "scenario": "Replace + 8-Layer Cascade (L2 -> L3 -> L5 -> L6 -> L8)",
         "input_text": "Server A migrated to Python 3.12 in production on 2026-09-01, reported by devops.",
         "subject": "Server A",
         "attribute": "python_version",
@@ -288,7 +332,7 @@ DEMO_SCENARIOS: list[dict[str, Any]] = [
 
 
 def seed_mesh(mesh: MemoryMesh | None = None) -> tuple[MemoryMesh, list[dict[str, Any]]]:
-    """Load all deterministic 4-layer demo scenarios into a fresh or provided MemoryMesh."""
+    """Load all deterministic 8-layer demo scenarios into a fresh or provided MemoryMesh."""
     target = mesh if mesh is not None else MemoryMesh()
     results: list[dict[str, Any]] = []
 

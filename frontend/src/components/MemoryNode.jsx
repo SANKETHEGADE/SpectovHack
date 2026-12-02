@@ -2,10 +2,14 @@ import React from 'react';
 import { Handle, Position } from '@xyflow/react';
 
 const LAYER_SHORT = {
-  L1_infra: 'L1 Infra',
-  L2_data: 'L2 Data',
-  L3_service: 'L3 Service',
-  L4_policy: 'L4 Policy',
+  L1_cloud: 'L1 Cloud',
+  L2_compute: 'L2 Compute',
+  L3_data: 'L3 Data',
+  L4_security: 'L4 Security',
+  L5_service: 'L5 Services',
+  L6_agent: 'L6 AI Agents',
+  L7_org: 'L7 Org',
+  L8_policy: 'L8 Policy',
 };
 
 export default function MemoryNode({ data }) {

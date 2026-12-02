@@ -130,7 +130,7 @@ class MemoryConflictNet(nn.Module):
         text_dim: int = 192,
         num_features: int = len(FEATURE_NAMES),
         trunk_dim: int = 256,
-        num_res_blocks: int = 4,
+        num_res_blocks: int = 8,
         num_classes: int = len(CLASSES),
     ) -> None:
         super().__init__()
@@ -325,17 +325,17 @@ def train_and_save_torch_conflict_net(
     best_epoch = max(history, key=lambda h: (h["val_macro_f1"], h["val_acc"]))
     metadata = {
         "model_name": "MemoryConflictNet (PyTorch)",
-        "architecture": "Hashed Embedding (8192x96) -> Multi-Scale Conv1d + Self-Attention -> AttentionPool -> Siamese Interaction -> 4x ResidualBlocks (256-d) -> Dual Heads",
+        "architecture": "Hashed Embedding (8192x96) -> Multi-Scale Conv1d + Self-Attention -> AttentionPool -> Siamese Interaction -> 8x ResidualBlocks (256-d) -> Dual Heads",
         "layers_summary": [
             "Embedding(8192, 96)",
             "MultiScaleConv1d(k=3, k=5 -> 192) + 4-Head Self-Attention + FFN",
             "AttentionPool(192 -> 64 -> 1)",
             "TabularBranch(14 -> 96 -> 128, LayerNorm, GELU)",
             "SiameseInteraction(768) + FusionProj(896 -> 256)",
-            "4x ResidualBlock(256 -> 256 -> 256, LayerNorm, GELU, Dropout)",
+            "8x ResidualBlock(256 -> 256 -> 256, LayerNorm, GELU, Dropout)",
             "ActionHead(256 -> 128 -> 5) + CertaintyHead(256 -> 64 -> 1)",
         ],
-        "num_layers": 16,
+        "num_layers": 24,
         **param_counts,
         "dataset_size": int(len(y_labels)),
         "train_size": int(len(train_idx)),
@@ -404,7 +404,7 @@ class TorchConflictResolver:
             "certainty": certainty_score,
             "probabilities": prob_map,
             "reason": (
-                f"PyTorch MemoryConflictNet ({self.metadata['trainable_parameters']:,} params, 14 layers) "
+                f"PyTorch MemoryConflictNet ({self.metadata['trainable_parameters']:,} params, {self.metadata.get('num_layers', 24)} layers) "
                 f"predicted {best_action} (p={best_prob:.2f}, certainty={certainty_score:.2f})."
             ),
         }

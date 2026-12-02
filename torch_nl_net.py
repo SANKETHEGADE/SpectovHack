@@ -66,7 +66,7 @@ class MemoryNLNet(nn.Module):
         vocab_size: int = VOCAB_SIZE,
         embed_dim: int = 128,
         model_dim: int = 256,
-        num_res_blocks: int = 3,
+        num_res_blocks: int = 8,
     ) -> None:
         super().__init__()
         self.embedding = nn.Embedding(vocab_size, embed_dim, padding_idx=0)
@@ -229,8 +229,8 @@ def train_and_save_torch_nl_net(
     param_counts = count_model_parameters(model)
     metadata = {
         "model_name": "MemoryNLNet (PyTorch Multi-Task Conv1d + Self-Attention)",
-        "architecture": "Hashed Embedding (8192x128) -> Multi-Scale Conv1d + 4-Head Self-Attention -> AttentionPool -> 3x ResidualBlocks (256-d) -> 3 Task Heads",
-        "num_layers": 13,
+        "architecture": "Hashed Embedding (8192x128) -> Multi-Scale Conv1d + 4-Head Self-Attention -> AttentionPool -> 8x ResidualBlocks (256-d) -> 3 Task Heads",
+        "num_layers": 23,
         **param_counts,
         "corpus_size": len(texts),
         "attribute_classes": attr_classes,

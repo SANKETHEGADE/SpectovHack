@@ -87,20 +87,20 @@ def test_custom_model_api_runs_zero_api_key_mode(tmp_path: Path) -> None:
     assert body["memory"]["attribute"] == "python_version"
     assert body["memory"]["context"] == "production"
 
-    # Layer filtering on seeded 4-layer graph
+    # Layer filtering on seeded 8-layer graph
     client.post("/seed")
-    l1 = client.get("/graph", params={"layer": "L1_infra"}).json()
-    assert l1["summary"]["total"] >= 3
-    assert all(n["layer"] == "L1_infra" for n in l1["nodes"])
+    l1 = client.get("/graph", params={"layer": "L1_cloud"}).json()
+    assert l1["summary"]["total"] >= 2
+    assert all(n["layer"] == "L1_cloud" for n in l1["nodes"])
 
 
 def test_pytorch_deep_models_loaded_and_accurate() -> None:
     deep_conflict = TorchConflictResolver()
     deep_nl = TorchNLExtractor()
 
-    assert deep_conflict.metadata["trainable_parameters"] >= 1_500_000
+    assert deep_conflict.metadata["trainable_parameters"] >= 2_400_000
     assert deep_conflict.metadata["test_accuracy"] >= 0.95
-    assert deep_nl.metadata["trainable_parameters"] >= 1_500_000
+    assert deep_nl.metadata["trainable_parameters"] >= 2_700_000
     assert deep_nl.metadata["attribute_test_accuracy"] >= 0.90
 
     pred = deep_conflict.predict(

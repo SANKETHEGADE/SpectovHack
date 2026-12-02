@@ -23,28 +23,44 @@ VALID_STATUSES = ("current", "historical", "rejected")
 VALID_ACTIONS = ("ADD", "REINFORCE", "REPLACE", "MODIFY", "COEXIST", "REJECT")
 
 GRAPH_LAYERS: tuple[dict[str, str], ...] = (
-    {"id": "L1_infra", "label": "L1 · Infrastructure & Cloud"},
-    {"id": "L2_data", "label": "L2 · Data, Cache & Security"},
-    {"id": "L3_service", "label": "L3 · Services & AI Agents"},
-    {"id": "L4_policy", "label": "L4 · Org, Policy & Governance"},
+    {"id": "L1_cloud", "label": "L1 · Cloud & Network"},
+    {"id": "L2_compute", "label": "L2 · Compute & Runtime"},
+    {"id": "L3_data", "label": "L3 · Data & Cache"},
+    {"id": "L4_security", "label": "L4 · Messaging & Security"},
+    {"id": "L5_service", "label": "L5 · Core Microservices"},
+    {"id": "L6_agent", "label": "L6 · AI Agents & Models"},
+    {"id": "L7_org", "label": "L7 · Org & Ownership"},
+    {"id": "L8_policy", "label": "L8 · Policy, SLA & Compliance"},
 )
 
-_L1_ATTRIBUTES = {"region", "cloud_provider", "python_version", "runtime", "os", "port", "replicas", "gpu", "cluster_version", "ingress"}
-_L2_ATTRIBUTES = {"database", "postgres_version", "mysql_version", "cache", "broker", "tls_version", "backup", "format", "storage"}
-_L3_ATTRIBUTES = {"framework", "sdk_version", "protocol", "endpoint", "model", "pipeline", "rate_limit", "api_version"}
+_L1_ATTRIBUTES = {"region", "cloud_provider", "cidr", "vpc", "ingress", "dns"}
+_L2_ATTRIBUTES = {"python_version", "runtime", "os", "port", "replicas", "gpu", "cluster_version"}
+_L3_ATTRIBUTES = {"database", "postgres_version", "mysql_version", "cache", "storage", "backup"}
+_L4_ATTRIBUTES = {"broker", "tls_version", "encryption", "auth_key", "secret"}
+_L5_ATTRIBUTES = {"framework", "sdk_version", "protocol", "endpoint", "rate_limit", "api_version"}
+_L6_ATTRIBUTES = {"model", "pipeline", "embedding", "prompt_policy", "agent_mode"}
+_L7_ATTRIBUTES = {"role", "team", "owner", "ownership", "preference"}
 
 
 def infer_memory_layer(subject: str, attribute: str) -> str:
-    """Map a memory to one of the 4 architectural graph layers."""
+    """Map a memory to one of the 8 architectural graph layers."""
     attr = _normalize_attribute(attribute)
     subj = _normalize_key(subject)
-    if attr in _L1_ATTRIBUTES or any(k in subj for k in ("server", "cluster", "region", "cloud", "vpc", "k8s", "node", "gpu")):
-        return "L1_infra"
-    if attr in _L2_ATTRIBUTES or any(k in subj for k in ("db", "database", "cache", "redis", "vault", "bus", "kafka", "storage")):
-        return "L2_data"
-    if attr in _L3_ATTRIBUTES or any(k in subj for k in ("service", "worker", "api", "agent", "gateway", "orchestrator", "limiter")):
-        return "L3_service"
-    return "L4_policy"
+    if attr in _L1_ATTRIBUTES or any(k in subj for k in ("cloud", "region", "vpc", "network", "dns")):
+        return "L1_cloud"
+    if attr in _L2_ATTRIBUTES or any(k in subj for k in ("server", "cluster", "k8s", "kubernetes", "gpu", "node")):
+        return "L2_compute"
+    if attr in _L3_ATTRIBUTES or any(k in subj for k in ("db", "database", "cache", "redis", "postgres", "storage")):
+        return "L3_data"
+    if attr in _L4_ATTRIBUTES or any(k in subj for k in ("vault", "bus", "kafka", "rabbit", "security", "tls")):
+        return "L4_security"
+    if attr in _L6_ATTRIBUTES or any(k in subj for k in ("agent", "orchestrator", "embedding", "llm", "rag")):
+        return "L6_agent"
+    if attr in _L5_ATTRIBUTES or any(k in subj for k in ("service", "worker", "api", "gateway", "limiter")):
+        return "L5_service"
+    if attr in _L7_ATTRIBUTES or any(k in subj for k in ("alice", "bob", "team", "user", "engineer", "owner")):
+        return "L7_org"
+    return "L8_policy"
 
 DEFAULT_SOURCE_CONFIDENCE: dict[str, float] = {
     "admin": 0.95,

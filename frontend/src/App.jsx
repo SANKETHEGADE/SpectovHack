@@ -51,25 +51,38 @@ const QUICK_PROMPTS = [
   'Rumor says Server A uses Python 2.7 in production on 2026-04-10',
 ];
 
-const LAYER_ORDER = ['L1_infra', 'L2_data', 'L3_service', 'L4_policy'];
+const LAYER_ORDER = [
+  'L1_cloud',
+  'L2_compute',
+  'L3_data',
+  'L4_security',
+  'L5_service',
+  'L6_agent',
+  'L7_org',
+  'L8_policy',
+];
 const LAYER_LABELS = {
-  all: 'All Layers',
-  L1_infra: 'L1 Infra',
-  L2_data: 'L2 Data',
-  L3_service: 'L3 Services',
-  L4_policy: 'L4 Policy',
+  all: 'All (8 Layers)',
+  L1_cloud: 'L1 Cloud',
+  L2_compute: 'L2 Compute',
+  L3_data: 'L3 Data',
+  L4_security: 'L4 Security',
+  L5_service: 'L5 Services',
+  L6_agent: 'L6 Agents',
+  L7_org: 'L7 Org',
+  L8_policy: 'L8 Policy',
 };
 
 function layoutGraph(apiGraph) {
   const rawNodes = apiGraph?.nodes || [];
   const rawEdges = apiGraph?.edges || [];
 
-  // Group into 4 architectural layers vertically, and subjects/timeline horizontally
+  // Group into 8 architectural layers vertically, and subjects/timeline horizontally
   const flowNodes = [];
   let cursorY = 55;
 
   LAYER_ORDER.forEach((layerId) => {
-    const layerNodes = rawNodes.filter((n) => (n.layer || 'L3_service') === layerId);
+    const layerNodes = rawNodes.filter((n) => (n.layer || 'L5_service') === layerId);
     if (layerNodes.length === 0) return;
 
     const subjectOrder = [];
@@ -92,13 +105,13 @@ function layoutGraph(apiGraph) {
         flowNodes.push({
           id: mem.id,
           type: 'memoryNode',
-          position: { x: 40 + colIdx * 290, y: cursorY + rowIdx * 145 },
+          position: { x: 40 + colIdx * 285, y: cursorY + rowIdx * 135 },
           data: mem,
         });
       });
     });
 
-    cursorY += subjectOrder.length * 145 + 48;
+    cursorY += subjectOrder.length * 135 + 36;
   });
 
   const flowEdges = rawEdges.map((e) => {
