@@ -52,18 +52,22 @@ flowchart LR
 
 ---
 
-## Evaluation (30 Conflicting-Fact Test Cases)
+## Evaluation (50 Conflicting-Fact Test Cases + OOD Benchmark)
 
-Comparison between a naive append-only `Store -> Retrieve` baseline and `MemoryMesh` (`python eval/evaluate.py`):
+Comparison between a naive append-only keyword baseline, a `TfidfVectorizer` cosine-similarity RAG baseline, and `MemoryMesh` (`python eval/evaluate.py`):
 
-| Category | Cases | Naive Baseline | MemoryMesh |
-|---|---:|---:|---:|
-| Current Truth (Replace) | 6 | 6/6 (100.0%) | 6/6 (100.0%) |
-| Time-Travel (as_of X) | 6 | 0/6 (0.0%) | 6/6 (100.0%) |
-| Context Isolation (Coexist) | 6 | 0/6 (0.0%) | 6/6 (100.0%) |
-| Conflict Rejection (Reject) | 6 | 0/6 (0.0%) | 6/6 (100.0%) |
-| Modify & Cascade (Stale Risk) | 6 | 0/6 (0.0%) | 6/6 (100.0%) |
-| **Overall Total** | **30** | **6/30 (20.0%)** | **30/30 (100.0%)** |
+| Category | Cases | Naive Keyword | TF-IDF Cosine RAG | MemoryMesh |
+|---|---:|---:|---:|---:|
+| Current Truth (Replace) | 6 | 6/6 (100.0%) | 6/6 (100.0%) | 6/6 (100.0%) |
+| Time-Travel (as_of X) | 6 | 0/6 (0.0%) | 0/6 (0.0%) | 6/6 (100.0%) |
+| Context Isolation (Coexist) | 6 | 0/6 (0.0%) | 0/6 (0.0%) | 6/6 (100.0%) |
+| Conflict Rejection (Reject) | 6 | 0/6 (0.0%) | 0/6 (0.0%) | 6/6 (100.0%) |
+| Modify & Cascade (Stale Risk) | 6 | 0/6 (0.0%) | 0/6 (0.0%) | 6/6 (100.0%) |
+| End-to-End Raw English | 10 | 5/10 (50.0%) | 4/10 (40.0%) | 10/10 (100.0%) |
+| Adversarial & Multi-Hop | 10 | 1/10 (10.0%) | 1/10 (10.0%) | 10/10 (100.0%) |
+| **Overall Total** | **50** | **12/50 (24.0%)** | **11/50 (22.0%)** | **50/50 (100.0%)** |
+
+- **Out-of-Distribution (OOD) Hard Conflict Benchmark** (`MemoryConflictNet` on 20 unseen hand-written pairs): **16/20 (`80.0%`, macro F1 `0.7899`)**.
 
 ---
 
@@ -79,7 +83,7 @@ Comparison between a naive append-only `Store -> Retrieve` baseline and `MemoryM
 - `app.py` — FastAPI REST API (`POST /memory`, `GET /graph`, `GET /as_of`, `GET /retrieve`, `GET /context-pack`, `GET /decisions`, `GET /evaluate`, `GET /model-info`, `POST /seed`, `POST /reset`)
 - `seed_demo.py` & `demo.py` — Deterministic scripted scenarios (`Replace`, `Coexist`, `Reject`, `Modify`, `Cascade`, `Reinforce`)
 - `frontend/` — React + Vite + React Flow visualization UI
-- `eval/evaluate.py` — 30-case benchmark comparing Naive baseline vs MemoryMesh
+- `eval/evaluate.py` — 50-case benchmark (Naive Keyword vs TF-IDF Cosine RAG vs MemoryMesh + OOD PyTorch eval)
 - `tests/` — Unit and API tests (`pytest`)
 
 ---

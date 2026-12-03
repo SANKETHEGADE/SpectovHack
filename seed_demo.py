@@ -88,37 +88,70 @@ DEMO_SCENARIOS: list[dict[str, Any]] = [
     {"scenario": "Reject (L4): Rumor Python 2.7", "input_text": "Rumor says Server A uses Python 2.7 in production on 2026-04-12.", "subject": "Server A", "attribute": "python_version", "value": "2.7", "context": "production", "source": "rumor", "date": "2026-04-12", "confidence": 0.30, "depends_on": []},
     {"scenario": "Reject (L8): Stale Vault Downgrade", "input_text": "Unverified report says Secrets Vault uses TLS 1.0 in production on 2026-04-20.", "subject": "Secrets Vault", "attribute": "tls_version", "value": "TLS 1.0", "context": "production", "source": "unverified", "date": "2026-04-20", "confidence": 0.25, "depends_on": []},
     {"scenario": "Modify (L5): Multi-AZ HA Refinement", "input_text": "Payment Gateway DB uses PostgreSQL 16 (Multi-AZ HA) in production on 2026-06-15, reported by admin.", "subject": "Payment Gateway DB", "attribute": "database", "value": "PostgreSQL 16 (Multi-AZ HA)", "context": "production", "source": "admin", "date": "2026-06-15", "confidence": 0.96, "depends_on": []},
-    {"scenario": "Replace (L15): Alice Promotion", "input_text": "Alice promoted to Staff Engineer at work on 2026-07-01, reported by admin.", "subject": "Alice", "attribute": "role", "value": "Staff Engineer", "context": "work", "source": "admin", "date": "2026-07-01", "confidence": 0.96, "depends_on": []},
-    {"scenario": "Replace + 16-Layer Cascade (L4 -> L16)", "input_text": "Server A migrated to Python 3.12 in production on 2026-09-01, reported by devops.", "subject": "Server A", "attribute": "python_version", "value": "3.12", "context": "production", "source": "devops", "date": "2026-09-01", "confidence": 0.95, "depends_on": ["Kubernetes Cluster"]},
+    {"scenario": "Replace (L15): Alice Promotion", "input_text": "Alice's role changed to Staff Engineer at work on 2026-07-01, reported by admin.", "subject": "Alice", "attribute": "role", "value": "Staff Engineer", "context": "work", "source": "admin", "date": "2026-07-01", "confidence": 0.96, "depends_on": [], "use_nl_parser": True},
+    {"scenario": "Ambiguous Same-Date Conflict (L10 -> PyTorch Net)", "input_text": "Notification Service uses GraphQL Subscriptions in production on 2026-02-14, reported by official.", "subject": "Notification Service", "attribute": "protocol", "value": "GraphQL Subscriptions", "context": "production", "source": "official", "date": "2026-02-14", "confidence": 0.90, "depends_on": ["Dead Letter Queue", "Worker Runtime"]},
+    {"scenario": "Ambiguous Cache Switch (L6 -> PyTorch Net)", "input_text": "Rate Limit Cache switched to Redis 7 in production on 2026-01-26, reported by monitoring.", "subject": "Rate Limit Cache", "attribute": "cache", "value": "Redis 7", "context": "production", "source": "monitoring", "date": "2026-01-26", "confidence": 0.90, "depends_on": ["VPC Network"]},
+    {"scenario": "Replace + 16-Layer Cascade (L4 -> L16)", "input_text": "Server A migrated to Python 3.12 in production on 2026-09-01, reported by devops.", "subject": "Server A", "attribute": "python_version", "value": "3.12", "context": "production", "source": "devops", "date": "2026-09-01", "confidence": 0.95, "depends_on": ["Kubernetes Cluster"], "use_nl_parser": True},
 ]
 
 
-def seed_mesh(mesh: MemoryMesh | None = None) -> tuple[MemoryMesh, list[dict[str, Any]]]:
+def seed_mesh(
+    mesh: MemoryMesh | None = None,
+    *,
+    second_opinion_hook: Any | None = None,
+    nl_parser_fn: Any | None = None,
+) -> tuple[MemoryMesh, list[dict[str, Any]]]:
     """Load all deterministic 16-layer demo scenarios into a fresh or provided MemoryMesh."""
     target = mesh if mesh is not None else MemoryMesh()
     results: list[dict[str, Any]] = []
 
     for item in DEMO_SCENARIOS:
+        subj = item["subject"]
+        attr = item["attribute"]
+        val = item["value"]
+        ctx = item["context"]
+        src = item["source"]
+        eff_date = item["date"]
+        deps = list(item["depends_on"])
+        extractor = "seed_script"
+
+        if item.get("use_nl_parser") and nl_parser_fn is not None:
+            parsed_mem, _ = nl_parser_fn(
+                item["input_text"],
+                default_context=ctx,
+                default_source=src,
+                reference_date=eff_date,
+            )
+            subj = parsed_mem.subject or subj
+            attr = parsed_mem.attribute or attr
+            val = parsed_mem.value or val
+            ctx = parsed_mem.context or ctx
+            src = parsed_mem.source or src
+            eff_date = parsed_mem.date or eff_date
+            deps = parsed_mem.depends_on or deps
+            extractor = "pytorch_nl_net"
+
         decision = target.add(
-            subject=item["subject"],
-            attribute=item["attribute"],
-            value=item["value"],
-            source=item["source"],
-            context=item["context"],
+            subject=subj,
+            attribute=attr,
+            value=val,
+            source=src,
+            context=ctx,
             confidence=item["confidence"],
-            valid_from=item["date"],
-            depends_on=item["depends_on"],
+            valid_from=eff_date,
+            depends_on=deps,
+            second_opinion_hook=second_opinion_hook,
             input_text=item["input_text"],
             parsed={
-                "subject": item["subject"],
-                "attribute": item["attribute"],
-                "value": item["value"],
-                "context": item["context"],
-                "source": item["source"],
-                "date": item["date"],
-                "depends_on": list(item["depends_on"]),
+                "subject": subj,
+                "attribute": attr,
+                "value": val,
+                "context": ctx,
+                "source": src,
+                "date": eff_date,
+                "depends_on": deps,
             },
-            extractor="seed_script",
+            extractor=extractor,
         )
         out = decision.to_dict()
         out["scenario"] = item["scenario"]

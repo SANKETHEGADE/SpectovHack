@@ -147,6 +147,7 @@ _KNOWN_VERSIONED_TECH = {
 }
 
 _DATABASE_VALUES = ("postgresql", "postgres", "mysql", "sqlite", "mongodb", "mongo", "redis", "dynamodb", "cockroachdb")
+_SEARCH_ENGINES = ("opensearch", "elasticsearch", "solr", "algolia", "typesense")
 _CLOUD_PROVIDERS = ("aws", "gcp", "azure", "cloudflare", "vercel", "heroku")
 
 _MONTHS = {
@@ -279,7 +280,7 @@ def _extract_metadata_tags(
     # Natural-language context cues: "in production", "in staging", "for dev", "at work"
     if context == default_context:
         ctx_phrase = re.search(
-            r"\b(?:in|on|for|under|during)\s+(production|prod|staging|stage|development|dev|testing|test|work|personal|local)\b",
+            r"\b(?:(?:in|on|for|under|during)\s+(production|prod|staging|stage|development|dev|testing|test|work|personal|local)|at\s+(work|office|home))\b",
             cleaned,
             flags=re.IGNORECASE,
         )
@@ -289,8 +290,10 @@ def _extract_metadata_tags(
                 "stage": "staging",
                 "dev": "development",
                 "test": "testing",
+                "office": "work",
+                "home": "personal",
             }
-            raw_ctx = ctx_phrase.group(1).lower()
+            raw_ctx = (ctx_phrase.group(1) or ctx_phrase.group(2)).lower()
             context = ctx_map.get(raw_ctx, raw_ctx)
             cleaned = (cleaned[:ctx_phrase.start()] + " " + cleaned[ctx_phrase.end():]).strip()
 
@@ -315,6 +318,12 @@ def _extract_metadata_tags(
 def _infer_attribute_and_value(raw_verb: str, raw_value: str) -> tuple[str, str]:
     """Normalize (attribute, value) from a matched verb and value phrase."""
     val = raw_value.strip(" .;,")
+    val_lower = val.lower()
+    if any(se in val_lower for se in _SEARCH_ENGINES):
+        return "search_engine", val
+    if re.match(r"^tls\s+v?\d+(?:\.\d+)*$", val_lower):
+        return "tls_version", val
+
     # Check for "<Tech> <Version>" e.g. "Python 3.12", "Node.js 20.1"
     ver_match = re.match(r"^([A-Za-z0-9.]+)\s+v?(\d+(?:\.\d+)*[A-Za-z0-9\-]*)$", val, flags=re.IGNORECASE)
     if ver_match:
@@ -324,7 +333,6 @@ def _infer_attribute_and_value(raw_verb: str, raw_value: str) -> tuple[str, str]
             return _KNOWN_VERSIONED_TECH[tech_key], version
         return f"{re.sub(r'[^a-z0-9]+', '_', tech_key).strip('_')}_version", version
 
-    val_lower = val.lower()
     if any(db in val_lower for db in _DATABASE_VALUES):
         return "database", val
     if any(cloud in val_lower.split() for cloud in _CLOUD_PROVIDERS):

@@ -328,7 +328,11 @@ def create_app(
     @app.post("/seed")
     def seed_demo_data() -> dict[str, Any]:
         fresh = MemoryMesh()
-        _, results = seed_mesh(fresh)
+        _, results = seed_mesh(
+            fresh,
+            second_opinion_hook=_make_second_opinion_hook(allow_llm=False),
+            nl_parser_fn=deep_nl.parse,
+        )
         app.state.mesh = fresh
         store.save_mesh(fresh)
         return {

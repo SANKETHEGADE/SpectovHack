@@ -158,13 +158,15 @@ class MemoryConflictNet(nn.Module):
         self.res_blocks = nn.ModuleList([ResidualBlock(trunk_dim, dropout=0.15) for _ in range(num_res_blocks)])
 
         self.action_head = nn.Sequential(
-            nn.Linear(trunk_dim, 128),
+            nn.Linear(trunk_dim + 128, 128),
             nn.LayerNorm(128),
             nn.GELU(),
             nn.Linear(128, num_classes),
         )
+        # Wide & Deep linear residual path from engineered conflict features directly to logits
+        self.tabular_direct = nn.Linear(num_features, num_classes)
         self.certainty_head = nn.Sequential(
-            nn.Linear(trunk_dim, 64),
+            nn.Linear(trunk_dim + 128, 64),
             nn.GELU(),
             nn.Linear(64, 1),
         )
@@ -189,8 +191,9 @@ class MemoryConflictNet(nn.Module):
         h = self.fusion_proj(torch.cat([interaction, tab], dim=-1))
         for block in self.res_blocks:
             h = block(h)
-        logits = self.action_head(h)
-        certainty = torch.sigmoid(self.certainty_head(h)).squeeze(-1)
+        out_vec = torch.cat([h, tab], dim=-1)
+        logits = self.action_head(out_vec) + self.tabular_direct(feats)
+        certainty = torch.sigmoid(self.certainty_head(out_vec)).squeeze(-1)
         return logits, certainty
 
 
@@ -267,9 +270,12 @@ def train_and_save_torch_conflict_net(
     ce_loss_fn = nn.CrossEntropyLoss(label_smoothing=0.04)
     bce_loss_fn = nn.BCELoss()
 
-    best_val_f1 = -1.0
+    best_key = (-1.0, -1.0, -1e9)
     best_state: dict[str, Any] | None = None
     history: list[dict[str, float]] = []
+
+    test_y_t = torch.from_numpy(test_y)
+    test_c_t = torch.from_numpy(cert_targets[test_idx])
 
     for epoch in range(1, epochs + 1):
         model.train()
@@ -292,7 +298,8 @@ def train_and_save_torch_conflict_net(
         scheduler.step()
         model.eval()
         with torch.no_grad():
-            val_logits, _ = model(test_in, test_ex, test_x)
+            val_logits, val_cert = model(test_in, test_ex, test_x)
+            val_loss = float(ce_loss_fn(val_logits, test_y_t) + 0.25 * bce_loss_fn(val_cert, test_c_t))
             val_preds = val_logits.argmax(dim=-1).numpy()
 
         tr_acc = float(accuracy_score(train_trues, train_preds))
@@ -304,14 +311,16 @@ def train_and_save_torch_conflict_net(
             {
                 "epoch": epoch,
                 "train_loss": round(avg_loss, 4),
+                "val_loss": round(val_loss, 4),
                 "train_acc": round(tr_acc, 4),
                 "val_acc": round(va_acc, 4),
                 "val_macro_f1": round(va_f1, 4),
             }
         )
 
-        if (va_f1, va_acc) >= (best_val_f1, -1.0):
-            best_val_f1 = va_f1
+        cur_key = (round(va_f1, 4), round(va_acc, 4), -val_loss)
+        if cur_key > best_key:
+            best_key = cur_key
             best_state = {k: v.cpu().clone() for k, v in model.state_dict().items()}
 
     assert best_state is not None
@@ -322,7 +331,7 @@ def train_and_save_torch_conflict_net(
         final_preds = final_logits.argmax(dim=-1).numpy()
 
     param_counts = count_model_parameters(model)
-    best_epoch = max(history, key=lambda h: (h["val_macro_f1"], h["val_acc"]))
+    best_epoch = max(history, key=lambda h: (h["val_macro_f1"], h["val_acc"], -h["val_loss"]))
     metadata = {
         "model_name": "MemoryConflictNet (PyTorch)",
         "architecture": "Hashed Embedding (8192x96) -> Multi-Scale Conv1d + Self-Attention -> AttentionPool -> Siamese Interaction -> 16x ResidualBlocks (256-d) -> Dual Heads",

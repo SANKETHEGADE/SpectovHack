@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background,
   Controls,
@@ -12,14 +12,18 @@ import {
   AlertTriangle,
   BarChart3,
   Clock,
+  Cpu,
   Database,
   History,
+  Layers,
+  Pause,
   Play,
   RotateCcw,
   Search,
   Send,
   X,
 } from 'lucide-react';
+import LayerHeaderNode from './components/LayerHeaderNode';
 import MemoryNode from './components/MemoryNode';
 import {
   fetchContextPack,
@@ -33,7 +37,7 @@ import {
   seedDemo,
 } from './api';
 
-const nodeTypes = { memoryNode: MemoryNode };
+const nodeTypes = { memoryNode: MemoryNode, layerHeader: LayerHeaderNode };
 
 const EDGE_STYLE_MAP = {
   REPLACE: { stroke: '#38bdf8', strokeWidth: 2 },
@@ -69,6 +73,7 @@ const LAYER_ORDER = [
   'L15_org',
   'L16_policy',
 ];
+
 const LAYER_LABELS = {
   all: 'All (16)',
   L1_cloud: 'L1 Cloud',
@@ -89,17 +94,47 @@ const LAYER_LABELS = {
   L16_policy: 'L16 Gov',
 };
 
-function layoutGraph(apiGraph) {
-  const rawNodes = apiGraph?.nodes || [];
-  const rawEdges = apiGraph?.edges || [];
+const REPLAY_CHECKPOINTS = ['2026-01-15', '2026-04-01', '2026-06-15', '2026-09-01'];
 
-  // Group into 16 architectural layers vertically, and subjects/timeline horizontally
+function matchesStatusFilter(mem, statusFilter) {
+  if (statusFilter === 'all') return true;
+  if (statusFilter === 'stale_risk') return mem.status === 'current' && Boolean(mem.stale_risk);
+  if (statusFilter === 'current') return mem.status === 'current' && !mem.stale_risk;
+  return mem.status === statusFilter;
+}
+
+function layoutGraph(apiGraph, { statusFilter = 'all', searchText = '', selectedNodeId = null } = {}) {
+  const q = searchText.trim().toLowerCase();
+  const rawNodes = (apiGraph?.nodes || []).filter((n) => {
+    if (!matchesStatusFilter(n, statusFilter)) return false;
+    if (!q) return true;
+    return `${n.id} ${n.subject} ${n.attribute} ${n.value} ${n.context}`.toLowerCase().includes(q);
+  });
+
+  const visibleIds = new Set(rawNodes.map((n) => n.id));
+  const rawEdges = (apiGraph?.edges || []).filter((e) => visibleIds.has(e.source) && visibleIds.has(e.target));
+
+  // Arrange 16 architectural layers into a legible 4-column x 4-row matrix
+  const activeLayers = LAYER_ORDER.filter((lid) => rawNodes.some((n) => (n.layer || 'L10_service') === lid));
   const flowNodes = [];
-  let cursorY = 70;
+  const colCursors = [24, 24, 24, 24];
+  const colWidth = 600;
 
-  LAYER_ORDER.forEach((layerId) => {
+  activeLayers.forEach((layerId, idx) => {
+    const colIdx = activeLayers.length <= 4 ? 0 : Math.floor(idx / 4);
+    const baseX = 24 + colIdx * colWidth;
     const layerNodes = rawNodes.filter((n) => (n.layer || 'L10_service') === layerId);
-    if (layerNodes.length === 0) return;
+
+    // Non-interactive layer header banner
+    flowNodes.push({
+      id: `hdr-${layerId}`,
+      type: 'layerHeader',
+      position: { x: baseX, y: colCursors[colIdx] },
+      data: { label: LAYER_LABELS[layerId] || layerId, count: layerNodes.length },
+      draggable: false,
+      selectable: false,
+    });
+    colCursors[colIdx] += 36;
 
     const subjectOrder = [];
     const bySubject = new Map();
@@ -111,41 +146,54 @@ function layoutGraph(apiGraph) {
       bySubject.get(m.subject).push(m);
     }
 
-    subjectOrder.forEach((subject, rowIdx) => {
+    subjectOrder.forEach((subject) => {
       const items = bySubject
         .get(subject)
         .slice()
         .sort((a, b) => (a.valid_from + a.id).localeCompare(b.valid_from + b.id));
 
-      items.forEach((mem, colIdx) => {
+      items.forEach((mem, itemIdx) => {
+        // Place up to 2 cards side-by-side within the column, wrap extra history cleanly
+        const subCol = itemIdx % 2;
+        const subRow = Math.floor(itemIdx / 2);
         flowNodes.push({
           id: mem.id,
           type: 'memoryNode',
-          position: { x: 40 + colIdx * 285, y: cursorY + rowIdx * 130 },
+          position: {
+            x: baseX + subCol * 270,
+            y: colCursors[colIdx] + subRow * 124,
+          },
           data: mem,
         });
       });
+      const rowsUsed = Math.max(1, Math.ceil(items.length / 2));
+      colCursors[colIdx] += rowsUsed * 124;
     });
 
-    cursorY += subjectOrder.length * 130 + 32;
+    colCursors[colIdx] += 24;
   });
 
   const flowEdges = rawEdges.map((e) => {
-    const style = EDGE_STYLE_MAP[e.type] || { stroke: '#64748b', strokeWidth: 1.5 };
+    const baseStyle = EDGE_STYLE_MAP[e.type] || { stroke: '#64748b', strokeWidth: 1.5 };
+    const isConnected = !selectedNodeId || e.source === selectedNodeId || e.target === selectedNodeId;
     return {
       id: e.id,
       source: e.source,
       target: e.target,
       label: e.type,
-      animated: e.type === 'DEPENDS_ON',
-      style,
-      labelStyle: { fill: '#e2e8f0', fontSize: 10, fontWeight: 700 },
-      labelBgStyle: { fill: '#0f172a', fillOpacity: 0.9 },
+      animated: e.type === 'DEPENDS_ON' && isConnected,
+      style: {
+        ...baseStyle,
+        opacity: isConnected ? 1 : 0.18,
+        strokeWidth: selectedNodeId && isConnected ? 2.6 : baseStyle.strokeWidth,
+      },
+      labelStyle: { fill: '#e2e8f0', fontSize: 10, fontWeight: 700, opacity: isConnected ? 1 : 0.25 },
+      labelBgStyle: { fill: '#0f172a', fillOpacity: isConnected ? 0.9 : 0.3 },
       labelBgPadding: [5, 3],
       labelBgBorderRadius: 4,
       markerEnd: {
         type: MarkerType.ArrowClosed,
-        color: style.stroke,
+        color: baseStyle.stroke,
       },
     };
   });
@@ -154,23 +202,21 @@ function layoutGraph(apiGraph) {
 }
 
 export default function App() {
+  const [rawGraph, setRawGraph] = useState({ nodes: [], edges: [], summary: {} });
   const [nodes, setNodes, onNodesChange] = useNodesState([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState([]);
-  const [summary, setSummary] = useState({
-    total: 0,
-    current: 0,
-    historical: 0,
-    rejected: 0,
-    stale_risk: 0,
-    edges: 0,
-    timeline_dates: [],
-  });
   const [decisions, setDecisions] = useState([]);
+
   const [selectedDate, setSelectedDate] = useState(null);
   const [selectedLayer, setSelectedLayer] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [graphSearch, setGraphSearch] = useState('');
   const [selectedMemory, setSelectedMemory] = useState(null);
+  const [replaying, setReplaying] = useState(false);
+  const replayTimerRef = useRef(null);
 
   const [activeTab, setActiveTab] = useState('add');
+  const [decisionFilter, setDecisionFilter] = useState('ALL');
   const [inputText, setInputText] = useState('');
   const [ctxOverride, setCtxOverride] = useState('');
   const [srcOverride, setSrcOverride] = useState('');
@@ -187,42 +233,91 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const loadState = useCallback(
-    async (asOfDate, layerFilter) => {
-      try {
-        setError('');
-        const [g, d] = await Promise.all([fetchGraph(asOfDate, layerFilter), fetchDecisions()]);
-        const { flowNodes, flowEdges } = layoutGraph(g);
-        setNodes(flowNodes);
-        setEdges(flowEdges);
-        setSummary(g.summary || {});
-        setDecisions(d.decisions || []);
-        setSelectedMemory((prev) => {
-          if (!prev) return null;
-          return (g.nodes || []).find((n) => n.id === prev.id) || null;
-        });
-      } catch (err) {
-        setError(err.message || 'Failed to connect to MemoryMesh backend');
-      }
-    },
-    [setEdges, setNodes]
-  );
+  const summary = rawGraph.summary || {};
+
+  const loadState = useCallback(async (asOfDate, layerFilter) => {
+    try {
+      setError('');
+      const [g, d] = await Promise.all([fetchGraph(asOfDate, layerFilter), fetchDecisions()]);
+      setRawGraph(g);
+      setDecisions(d.decisions || []);
+      setSelectedMemory((prev) => {
+        if (!prev) return null;
+        return (g.nodes || []).find((n) => n.id === prev.id) || null;
+      });
+    } catch (err) {
+      setError(err.message || 'Failed to connect to MemoryMesh backend');
+    }
+  }, []);
 
   useEffect(() => {
     loadState(selectedDate, selectedLayer);
   }, [loadState, selectedDate, selectedLayer]);
+
+  useEffect(() => {
+    const { flowNodes, flowEdges } = layoutGraph(rawGraph, {
+      statusFilter,
+      searchText: graphSearch,
+      selectedNodeId: selectedMemory?.id || null,
+    });
+    setNodes(flowNodes);
+    setEdges(flowEdges);
+  }, [rawGraph, statusFilter, graphSearch, selectedMemory, setNodes, setEdges]);
+
+  useEffect(() => {
+    return () => {
+      if (replayTimerRef.current) clearInterval(replayTimerRef.current);
+    };
+  }, []);
 
   const timelineDates = useMemo(() => summary.timeline_dates || [], [summary]);
   const sliderIndex = selectedDate
     ? Math.max(0, timelineDates.indexOf(selectedDate))
     : Math.max(0, timelineDates.length - 1);
 
+  const filteredDecisions = useMemo(() => {
+    if (decisionFilter === 'ALL') return decisions;
+    return decisions.filter((d) => d.action === decisionFilter);
+  }, [decisions, decisionFilter]);
+
+  const stopReplay = useCallback(() => {
+    if (replayTimerRef.current) {
+      clearInterval(replayTimerRef.current);
+      replayTimerRef.current = null;
+    }
+    setReplaying(false);
+  }, []);
+
+  const toggleReplay = () => {
+    if (replaying) {
+      stopReplay();
+      return;
+    }
+    const checkpoints = REPLAY_CHECKPOINTS.filter((d) => timelineDates.includes(d));
+    const steps = checkpoints.length > 0 ? [...checkpoints, null] : [...timelineDates.slice(0, 5), null];
+    if (steps.length <= 1) return;
+
+    let idx = 0;
+    setReplaying(true);
+    setSelectedDate(steps[0]);
+    replayTimerRef.current = setInterval(() => {
+      idx += 1;
+      if (idx >= steps.length) {
+        stopReplay();
+        return;
+      }
+      setSelectedDate(steps[idx]);
+    }, 1300);
+  };
+
   const handleSeed = async () => {
+    stopReplay();
     setBusy(true);
     setError('');
     try {
       setSelectedDate(null);
       setSelectedLayer('all');
+      setStatusFilter('all');
       await seedDemo();
       await loadState(null, 'all');
     } catch (err) {
@@ -233,11 +328,14 @@ export default function App() {
   };
 
   const handleReset = async () => {
+    stopReplay();
     setBusy(true);
     setError('');
     try {
       setSelectedDate(null);
       setSelectedLayer('all');
+      setStatusFilter('all');
+      setGraphSearch('');
       setSelectedMemory(null);
       setRetrieveResults([]);
       setContextPack(null);
@@ -321,7 +419,7 @@ export default function App() {
           <div className="brand-logo">MM</div>
           <div>
             <h1>MemoryMesh</h1>
-            <span>Conflict-Aware Temporal AI Memory Graph</span>
+            <span>Conflict-Aware 16-Layer Temporal AI Memory Graph</span>
           </div>
         </div>
 
@@ -352,8 +450,19 @@ export default function App() {
         <div className="timeline-slider-wrap">
           <button
             type="button"
+            className={`date-chip ${replaying ? 'active' : ''}`}
+            onClick={toggleReplay}
+            disabled={timelineDates.length < 2}
+          >
+            {replaying ? <><Pause size={11} style={{ verticalAlign: 'middle' }} /> Stop</> : <><Play size={11} style={{ verticalAlign: 'middle' }} /> Replay</>}
+          </button>
+          <button
+            type="button"
             className={`date-chip ${selectedDate === null ? 'active' : ''}`}
-            onClick={() => setSelectedDate(null)}
+            onClick={() => {
+              stopReplay();
+              setSelectedDate(null);
+            }}
           >
             Live
           </button>
@@ -364,21 +473,76 @@ export default function App() {
               min={0}
               max={timelineDates.length - 1}
               value={sliderIndex}
-              onChange={(e) => setSelectedDate(timelineDates[Number(e.target.value)])}
+              onChange={(e) => {
+                stopReplay();
+                setSelectedDate(timelineDates[Number(e.target.value)]);
+              }}
             />
           )}
           <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-            {timelineDates.map((d) => (
+            {timelineDates.filter((d, i, arr) => arr.length <= 8 || REPLAY_CHECKPOINTS.includes(d) || i === arr.length - 1).map((d) => (
               <button
                 key={d}
                 type="button"
                 className={`date-chip ${selectedDate === d ? 'active' : ''}`}
-                onClick={() => setSelectedDate(d)}
+                onClick={() => {
+                  stopReplay();
+                  setSelectedDate(d);
+                }}
               >
                 {d}
               </button>
             ))}
           </div>
+        </div>
+      </div>
+
+      <div className="filter-bar">
+        <div className="filter-group">
+          <Layers size={13} color="#7dd3fc" />
+          <select
+            className="select"
+            style={{ width: 'auto', padding: '4px 10px', fontSize: 12 }}
+            value={selectedLayer}
+            onChange={(e) => setSelectedLayer(e.target.value)}
+          >
+            {Object.entries(LAYER_LABELS).map(([lid, lbl]) => (
+              <option key={lid} value={lid}>
+                {lbl}
+              </option>
+            ))}
+          </select>
+
+          {['all', 'current', 'stale_risk', 'historical', 'rejected'].map((st) => (
+            <button
+              key={st}
+              type="button"
+              className={`date-chip ${statusFilter === st ? 'active' : ''}`}
+              style={{ padding: '3px 9px', fontSize: 11 }}
+              onClick={() => setStatusFilter(st)}
+            >
+              {st === 'all' ? 'All Status' : st.replace('_', ' ')}
+            </button>
+          ))}
+        </div>
+
+        <div className="filter-group">
+          <input
+            className="input"
+            style={{ width: 210, padding: '4px 9px', fontSize: 12 }}
+            placeholder="Filter nodes by subject/value..."
+            value={graphSearch}
+            onChange={(e) => setGraphSearch(e.target.value)}
+          />
+          {selectedMemory && (
+            <button
+              type="button"
+              className="date-chip"
+              onClick={() => setSelectedMemory(null)}
+            >
+              Clear focus ({selectedMemory.id})
+            </button>
+          )}
         </div>
       </div>
 
@@ -389,28 +553,15 @@ export default function App() {
             <span className="legend-item"><span className="dot grey" /> Historical</span>
             <span className="legend-item"><span className="dot amber" /> Stale Risk</span>
             <span className="legend-item"><span className="dot red" /> Rejected</span>
-            <span style={{ borderLeft: '1px solid #33476b', paddingLeft: 8, display: 'inline-flex', gap: 4 }}>
-              {Object.entries(LAYER_LABELS).map(([lid, lbl]) => (
-                <button
-                  key={lid}
-                  type="button"
-                  className={`date-chip ${selectedLayer === lid ? 'active' : ''}`}
-                  style={{ padding: '2px 7px', fontSize: 10 }}
-                  onClick={() => setSelectedLayer(lid)}
-                >
-                  {lbl}
-                </button>
-              ))}
-            </span>
           </div>
 
           {nodes.length === 0 && (
             <div className="empty-graph">
               <div className="empty-card">
-                <h3 style={{ marginTop: 0 }}>No Memories Yet</h3>
+                <h3 style={{ marginTop: 0 }}>No Matching Memories</h3>
                 <p style={{ color: '#94a3b8', fontSize: 13 }}>
-                  Click <strong>Load Demo Scenarios</strong> to explore Replace, Coexist, Reject, Modify, and
-                  Dependency Cascade — or type a plain-English fact in the chat panel.
+                  Click <strong>Load Demo Scenarios</strong> to explore 45 scenarios across 16 architectural layers —
+                  or clear your active filters / type a plain-English fact in the sidebar.
                 </p>
                 <button className="btn btn-primary" onClick={handleSeed} disabled={busy}>
                   <Play size={14} /> Load Demo Scenarios
@@ -425,14 +576,18 @@ export default function App() {
             nodeTypes={nodeTypes}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
-            onNodeClick={(_, node) => setSelectedMemory(node.data)}
+            onNodeClick={(_, node) => {
+              if (node.type === 'memoryNode') setSelectedMemory(node.data);
+            }}
+            onPaneClick={() => setSelectedMemory(null)}
             fitView
-            fitViewOptions={{ padding: 0.2 }}
+            fitViewOptions={{ padding: 0.14 }}
           >
             <Background color="#1e293b" gap={20} />
             <Controls />
             <MiniMap
               nodeColor={(n) => {
+                if (n.type === 'layerHeader') return '#1e293b';
                 const d = n.data || {};
                 if (d.status === 'rejected') return '#ef4444';
                 if (d.status === 'historical') return '#64748b';
@@ -461,6 +616,7 @@ export default function App() {
 
               <div className="meta-row" style={{ marginBottom: 10 }}>
                 <span>Value: <strong style={{ color: '#f8fafc' }}>{selectedMemory.value}</strong></span>
+                <span>Layer: <strong>{LAYER_LABELS[selectedMemory.layer] || selectedMemory.layer}</strong></span>
                 <span>Context: <strong>{selectedMemory.context}</strong></span>
                 <span>Confidence: <strong>{Math.round((selectedMemory.confidence || 0) * 100)}%</strong></span>
                 <span>Valid: {selectedMemory.valid_from} → {selectedMemory.valid_to || 'present'}</span>
@@ -508,7 +664,7 @@ export default function App() {
                 if (!evalReport) handleRunEval();
               }}
             >
-              Benchmark (30)
+              Benchmark (50)
             </button>
           </div>
 
@@ -552,7 +708,7 @@ export default function App() {
                         checked={useLlm}
                         onChange={(e) => setUseLlm(e.target.checked)}
                       />
-                      Optional Gemini Escalation (Off = Self-Trained ML)
+                      Optional Gemini Escalation
                     </label>
                   </div>
                   <button className="btn btn-primary" type="submit" disabled={busy || !inputText.trim()}>
@@ -573,12 +729,32 @@ export default function App() {
                   ))}
                 </div>
 
-                {decisions.map((dec) => (
+                <div className="filter-group">
+                  {['ALL', 'REPLACE', 'MODIFY', 'COEXIST', 'REJECT', 'REINFORCE', 'ADD'].map((act) => (
+                    <button
+                      key={act}
+                      type="button"
+                      className={`date-chip ${decisionFilter === act ? 'active' : ''}`}
+                      style={{ padding: '2px 7px', fontSize: 10 }}
+                      onClick={() => setDecisionFilter(act)}
+                    >
+                      {act}
+                    </button>
+                  ))}
+                </div>
+
+                {filteredDecisions.map((dec) => (
                   <div className="decision-card" key={dec.id}>
                     <div className="card-header">
                       <span className={`action-badge badge-${dec.action}`}>{dec.action}</span>
-                      <span style={{ fontSize: 11, color: '#94a3b8' }}>
-                        {dec.memory_id} · {dec.decided_by} ({dec.extractor})
+                      <span style={{ fontSize: 11, color: '#94a3b8', display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                        {(dec.decided_by === 'pytorch_net' || dec.extractor === 'pytorch_nl_net') && (
+                          <span className="decider-pill">
+                            <Cpu size={10} style={{ verticalAlign: 'middle', marginRight: 3 }} />
+                            PyTorch
+                          </span>
+                        )}
+                        {dec.memory_id} · {dec.decided_by}
                       </span>
                     </div>
                     <div style={{ fontSize: 12, fontWeight: 600, color: '#f8fafc' }}>
@@ -588,9 +764,10 @@ export default function App() {
                     <div className="meta-row">
                       <span>Confidence: <strong>{Math.round((dec.confidence || 0) * 100)}%</strong></span>
                       <span>Source: <strong>{dec.source}</strong></span>
+                      <span>Parser: <strong>{dec.extractor}</strong></span>
                       {dec.stale_risk_ids?.length > 0 && (
                         <span className="stale-tag">
-                          <AlertTriangle size={11} /> Stale risk: {dec.stale_risk_ids.join(', ')}
+                          <AlertTriangle size={11} /> Stale risk: {dec.stale_risk_ids.length} downstream
                         </span>
                       )}
                     </div>
@@ -615,6 +792,8 @@ export default function App() {
                       <option value="all">Context: Any</option>
                       <option value="production">production</option>
                       <option value="staging">staging</option>
+                      <option value="work">work</option>
+                      <option value="eu_prod">eu_prod</option>
                       <option value="global">global</option>
                     </select>
                     <button className="btn btn-primary" type="submit" disabled={busy}>
@@ -697,9 +876,9 @@ export default function App() {
                     {modelInfo.torch_nl_model && (
                       <div className="meta-row">
                         <span>MemoryNLNet ({modelInfo.torch_nl_model.num_layers} layers, {(modelInfo.torch_nl_model.trainable_parameters || 0).toLocaleString()} params):</span>
-                        <span>Attr Acc: <strong>{Math.round((modelInfo.torch_nl_model.attribute_test_accuracy || 0) * 100)}%</strong></span>
-                        <span>Ctx Acc: <strong>{Math.round((modelInfo.torch_nl_model.context_test_accuracy || 0) * 100)}%</strong></span>
-                        <span>Intent Acc: <strong>{Math.round((modelInfo.torch_nl_model.intent_test_accuracy || 0) * 100)}%</strong></span>
+                        <span>Attr: <strong>{Math.round((modelInfo.torch_nl_model.attribute_test_accuracy || 0) * 100)}%</strong></span>
+                        <span>Ctx: <strong>{Math.round((modelInfo.torch_nl_model.context_test_accuracy || 0) * 100)}%</strong></span>
+                        <span>Intent: <strong>{Math.round((modelInfo.torch_nl_model.intent_test_accuracy || 0) * 100)}%</strong></span>
                       </div>
                     )}
                     {modelInfo.torch_conflict_model && (
@@ -738,7 +917,7 @@ export default function App() {
                   <div className="card-header">
                     <strong>
                       <BarChart3 size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-                      30-Case Conflict Evaluation
+                      50-Case Conflicting-Fact Evaluation
                     </strong>
                     <button className="btn btn-primary" style={{ padding: '5px 10px', fontSize: 12 }} onClick={handleRunEval} disabled={busy}>
                       Re-run
@@ -749,11 +928,21 @@ export default function App() {
                     <>
                       <div style={{ marginTop: 6 }}>
                         <div className="meta-row" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
-                          <span>Naive Store & Retrieve Baseline</span>
+                          <span>Naive Keyword Baseline</span>
                           <strong>{evalReport.naive_pass}/{evalReport.total_cases} ({evalReport.naive_accuracy}%)</strong>
                         </div>
                         <div className="bar-track">
                           <div className="bar-fill-naive" style={{ width: `${evalReport.naive_accuracy}%` }} />
+                        </div>
+                      </div>
+
+                      <div style={{ marginTop: 6 }}>
+                        <div className="meta-row" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
+                          <span style={{ color: '#7dd3fc' }}>TF-IDF Cosine RAG Baseline</span>
+                          <strong style={{ color: '#7dd3fc' }}>{evalReport.tfidf_rag_pass}/{evalReport.total_cases} ({evalReport.tfidf_rag_accuracy}%)</strong>
+                        </div>
+                        <div className="bar-track">
+                          <div className="bar-fill-tfidf" style={{ width: `${evalReport.tfidf_rag_accuracy}%` }} />
                         </div>
                       </div>
 
@@ -766,6 +955,12 @@ export default function App() {
                           <div className="bar-fill-mesh" style={{ width: `${evalReport.mesh_accuracy}%` }} />
                         </div>
                       </div>
+
+                      {evalReport.ood_ml_evaluation && (
+                        <div className="meta-row" style={{ marginTop: 8 }}>
+                          <span>Unseen OOD PyTorch Conflict Set: <strong>{evalReport.ood_ml_evaluation.correct}/{evalReport.ood_ml_evaluation.total_pairs} ({evalReport.ood_ml_evaluation.accuracy}%, F1={evalReport.ood_ml_evaluation.macro_f1})</strong></span>
+                        </div>
+                      )}
                     </>
                   ) : (
                     <div style={{ fontSize: 12, color: '#94a3b8' }}>Loading benchmark results…</div>
@@ -779,7 +974,8 @@ export default function App() {
                         <tr>
                           <th>Category</th>
                           <th>Naive</th>
-                          <th>MemoryMesh</th>
+                          <th>TF-IDF</th>
+                          <th>Mesh</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -787,6 +983,7 @@ export default function App() {
                           <tr key={cat}>
                             <td>{cat}</td>
                             <td style={{ color: '#fbbf24' }}>{st.naive_pass}/{st.total}</td>
+                            <td style={{ color: '#7dd3fc' }}>{st.tfidf_pass}/{st.total}</td>
                             <td style={{ color: '#34d399', fontWeight: 700 }}>{st.mesh_pass}/{st.total}</td>
                           </tr>
                         ))}
@@ -805,8 +1002,8 @@ export default function App() {
                     </div>
                     <div className="meta-row">
                       <span>Expected: <strong style={{ color: '#f8fafc' }}>{item.expected}</strong></span>
-                      <span>Naive: <strong style={{ color: item.naive_pass ? '#34d399' : '#fca5a5' }}>{item.naive_val}</strong></span>
-                      <span>Mesh: <strong style={{ color: '#34d399' }}>{item.mesh_val}</strong></span>
+                      <span>TF-IDF: <strong style={{ color: item.tfidf_pass ? '#34d399' : '#fca5a5' }}>{item.tfidf_val}</strong></span>
+                      <span>Mesh: <strong style={{ color: item.mesh_pass ? '#34d399' : '#fca5a5' }}>{item.mesh_val}</strong></span>
                     </div>
                   </div>
                 ))}
