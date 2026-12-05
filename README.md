@@ -85,12 +85,28 @@ Comparison between a naive append-only keyword baseline, a `TfidfVectorizer` cos
 - `frontend/` — React + Vite + React Flow visualization UI
 - `eval/evaluate.py` — 50-case benchmark (Naive Keyword vs TF-IDF Cosine RAG vs MemoryMesh + OOD PyTorch eval)
 - `tests/` — Unit and API tests (`pytest`)
+- `start.ps1` / `start.sh` — One-command backend + frontend launchers
+- `DEMO_SCRIPT.md` & `SUBMISSION_WRITEUP.md` — 2:30 demo script & hackathon write-up
+- `LICENSE` — MIT License
 
 ---
 
 ## Quickstart
 
-### 1. Backend & Tests
+### One-Command Launch (Recommended)
+- **Windows PowerShell:**
+  ```powershell
+  pip install -r requirements.txt
+  .\start.ps1
+  ```
+- **macOS / Linux:**
+  ```bash
+  pip install -r requirements.txt
+  chmod +x start.sh && ./start.sh
+  ```
+Open `http://localhost:5173` and click **Load Demo Scenarios** to explore the 16-layer graph, Timeline Replay, Grounded Context Pack, and 50-case Benchmark.
+
+### Manual Setup (Backend & Tests)
 ```powershell
 pip install -r requirements.txt
 python -m pytest -v tests/
