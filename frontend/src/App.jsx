@@ -11,7 +11,9 @@ import {
 import {
   AlertTriangle,
   BarChart3,
+  Check,
   Clock,
+  Copy,
   Cpu,
   Database,
   History,
@@ -108,11 +110,26 @@ function layoutGraph(apiGraph, { statusFilter = 'all', searchText = '', selected
   const rawNodes = (apiGraph?.nodes || []).filter((n) => {
     if (!matchesStatusFilter(n, statusFilter)) return false;
     if (!q) return true;
-    return `${n.id} ${n.subject} ${n.attribute} ${n.value} ${n.context}`.toLowerCase().includes(q);
+    return `${n.id} ${n.subject} ${n.attribute} ${n.value} ${n.context} ${n.source || ''} ${n.layer || ''}`
+      .toLowerCase()
+      .includes(q);
   });
 
   const visibleIds = new Set(rawNodes.map((n) => n.id));
   const rawEdges = (apiGraph?.edges || []).filter((e) => visibleIds.has(e.source) && visibleIds.has(e.target));
+
+  // Track 1-hop lineage neighborhood so focusing a node dims unrelated nodes
+  const connectedIds = new Set();
+  if (selectedNodeId && visibleIds.has(selectedNodeId)) {
+    connectedIds.add(selectedNodeId);
+    for (const e of rawEdges) {
+      if (e.source === selectedNodeId || e.target === selectedNodeId) {
+        connectedIds.add(e.source);
+        connectedIds.add(e.target);
+      }
+    }
+  }
+  const hasFocus = Boolean(selectedNodeId && connectedIds.size > 0);
 
   // Arrange 16 architectural layers into a legible 4-column x 4-row matrix
   const activeLayers = LAYER_ORDER.filter((lid) => rawNodes.some((n) => (n.layer || 'L10_service') === lid));
@@ -130,11 +147,15 @@ function layoutGraph(apiGraph, { statusFilter = 'all', searchText = '', selected
       id: `hdr-${layerId}`,
       type: 'layerHeader',
       position: { x: baseX, y: colCursors[colIdx] },
-      data: { label: LAYER_LABELS[layerId] || layerId, count: layerNodes.length },
+      data: {
+        layerId,
+        label: LAYER_LABELS[layerId] || layerId,
+        count: layerNodes.length,
+      },
       draggable: false,
       selectable: false,
     });
-    colCursors[colIdx] += 36;
+    colCursors[colIdx] += 40;
 
     const subjectOrder = [];
     const bySubject = new Map();
@@ -153,43 +174,53 @@ function layoutGraph(apiGraph, { statusFilter = 'all', searchText = '', selected
         .sort((a, b) => (a.valid_from + a.id).localeCompare(b.valid_from + b.id));
 
       items.forEach((mem, itemIdx) => {
-        // Place up to 2 cards side-by-side within the column, wrap extra history cleanly
         const subCol = itemIdx % 2;
         const subRow = Math.floor(itemIdx / 2);
         flowNodes.push({
           id: mem.id,
           type: 'memoryNode',
           position: {
-            x: baseX + subCol * 270,
-            y: colCursors[colIdx] + subRow * 124,
+            x: baseX + subCol * 272,
+            y: colCursors[colIdx] + subRow * 128,
           },
-          data: mem,
+          data: {
+            ...mem,
+            _selected: mem.id === selectedNodeId,
+            _dimmed: hasFocus && !connectedIds.has(mem.id),
+          },
         });
       });
       const rowsUsed = Math.max(1, Math.ceil(items.length / 2));
-      colCursors[colIdx] += rowsUsed * 124;
+      colCursors[colIdx] += rowsUsed * 128;
     });
 
-    colCursors[colIdx] += 24;
+    colCursors[colIdx] += 26;
   });
 
   const flowEdges = rawEdges.map((e) => {
     const baseStyle = EDGE_STYLE_MAP[e.type] || { stroke: '#64748b', strokeWidth: 1.5 };
-    const isConnected = !selectedNodeId || e.source === selectedNodeId || e.target === selectedNodeId;
+    const isConnected = !hasFocus || e.source === selectedNodeId || e.target === selectedNodeId;
     return {
       id: e.id,
       source: e.source,
       target: e.target,
+      type: 'smoothstep',
       label: e.type,
-      animated: e.type === 'DEPENDS_ON' && isConnected,
+      animated: (e.type === 'DEPENDS_ON' || (hasFocus && isConnected)) && isConnected,
       style: {
         ...baseStyle,
-        opacity: isConnected ? 1 : 0.18,
-        strokeWidth: selectedNodeId && isConnected ? 2.6 : baseStyle.strokeWidth,
+        opacity: isConnected ? 1 : 0.14,
+        strokeWidth: hasFocus && isConnected ? 2.6 : baseStyle.strokeWidth,
       },
-      labelStyle: { fill: '#e2e8f0', fontSize: 10, fontWeight: 700, opacity: isConnected ? 1 : 0.25 },
-      labelBgStyle: { fill: '#0f172a', fillOpacity: isConnected ? 0.9 : 0.3 },
-      labelBgPadding: [5, 3],
+      labelStyle: {
+        fill: '#e2e8f0',
+        fontSize: 9.5,
+        fontWeight: 700,
+        fontFamily: "'JetBrains Mono', monospace",
+        opacity: isConnected ? 1 : 0.2,
+      },
+      labelBgStyle: { fill: '#080e1d', fillOpacity: isConnected ? 0.92 : 0.25 },
+      labelBgPadding: [6, 3],
       labelBgBorderRadius: 4,
       markerEnd: {
         type: MarkerType.ArrowClosed,
@@ -227,6 +258,7 @@ export default function App() {
   const [retrieveContext, setRetrieveContext] = useState('production');
   const [retrieveResults, setRetrieveResults] = useState([]);
   const [contextPack, setContextPack] = useState(null);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [evalReport, setEvalReport] = useState(null);
   const [modelInfo, setModelInfo] = useState(null);
 
@@ -234,6 +266,12 @@ export default function App() {
   const [error, setError] = useState('');
 
   const summary = rawGraph.summary || {};
+
+  const healthyCount = Math.max(0, (summary.current || 0) - (summary.stale_risk || 0));
+  const staleCount = summary.stale_risk || 0;
+  const histCount = summary.historical || 0;
+  const rejCount = summary.rejected || 0;
+  const healthTotal = Math.max(1, healthyCount + staleCount + histCount + rejCount);
 
   const loadState = useCallback(async (asOfDate, layerFilter) => {
     try {
@@ -253,6 +291,12 @@ export default function App() {
   useEffect(() => {
     loadState(selectedDate, selectedLayer);
   }, [loadState, selectedDate, selectedLayer]);
+
+  useEffect(() => {
+    fetchModelInfo()
+      .then((info) => setModelInfo(info))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const { flowNodes, flowEdges } = layoutGraph(rawGraph, {
@@ -376,6 +420,7 @@ export default function App() {
     if (!retrieveQuery.trim()) return;
     setBusy(true);
     setError('');
+    setCopiedPrompt(false);
     try {
       const [res, pack] = await Promise.all([
         retrieveMemories({
@@ -398,6 +443,17 @@ export default function App() {
     }
   };
 
+  const handleCopyPrompt = async () => {
+    if (!contextPack?.prompt_block) return;
+    try {
+      await navigator.clipboard.writeText(contextPack.prompt_block);
+      setCopiedPrompt(true);
+      setTimeout(() => setCopiedPrompt(false), 1800);
+    } catch {
+      setCopiedPrompt(false);
+    }
+  };
+
   const handleRunEval = useCallback(async () => {
     setBusy(true);
     setError('');
@@ -412,23 +468,43 @@ export default function App() {
     }
   }, []);
 
+  const focusNodeById = (nodeId) => {
+    const target = (rawGraph.nodes || []).find((n) => n.id === nodeId);
+    if (target) setSelectedMemory(target);
+  };
+
   return (
     <div className="app-shell">
       <header className="topbar">
         <div className="brand">
           <div className="brand-logo">MM</div>
           <div>
-            <h1>MemoryMesh</h1>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <h1>MemoryMesh</h1>
+              <span className="brand-badge">
+                {modelInfo?.total_neural_parameters
+                  ? `${(modelInfo.total_neural_parameters / 1e6).toFixed(2)}M PyTorch · ${modelInfo.total_neural_layers}L Stack`
+                  : '7.53M PyTorch · 16 Layers'}
+              </span>
+            </div>
             <span>Conflict-Aware 16-Layer Temporal AI Memory Graph</span>
           </div>
         </div>
 
-        <div className="stats-row">
-          <span className="stat-pill"><span className="dot green" /> Current: {summary.current || 0}</span>
-          <span className="stat-pill"><span className="dot grey" /> Historical: {summary.historical || 0}</span>
-          <span className="stat-pill"><span className="dot amber" /> Stale Risk: {summary.stale_risk || 0}</span>
-          <span className="stat-pill"><span className="dot red" /> Rejected: {summary.rejected || 0}</span>
-          <span className="stat-pill"><Database size={12} /> Edges: {summary.edges || 0}</span>
+        <div className="stats-cluster">
+          <div className="stats-row">
+            <span className="stat-pill"><span className="dot green" /> Current: <strong className="mono">{summary.current || 0}</strong></span>
+            <span className="stat-pill"><span className="dot grey" /> Historical: <strong className="mono">{histCount}</strong></span>
+            <span className="stat-pill"><span className="dot amber" /> Stale Risk: <strong className="mono">{staleCount}</strong></span>
+            <span className="stat-pill"><span className="dot red" /> Rejected: <strong className="mono">{rejCount}</strong></span>
+            <span className="stat-pill"><Database size={12} /> Edges: <strong className="mono">{summary.edges || 0}</strong></span>
+          </div>
+          <div className="health-strip" title={`Healthy ${healthyCount} · Stale Risk ${staleCount} · Historical ${histCount} · Rejected ${rejCount}`}>
+            <div className="health-seg-green" style={{ width: `${(healthyCount / healthTotal) * 100}%` }} />
+            <div className="health-seg-amber" style={{ width: `${(staleCount / healthTotal) * 100}%` }} />
+            <div className="health-seg-grey" style={{ width: `${(histCount / healthTotal) * 100}%` }} />
+            <div className="health-seg-red" style={{ width: `${(rejCount / healthTotal) * 100}%` }} />
+          </div>
         </div>
 
         <div className="toolbar-actions">
@@ -443,8 +519,9 @@ export default function App() {
 
       <div className="timeline-bar">
         <div className="timeline-label">
-          <Clock size={15} color="#38bdf8" />
-          <span>Time Travel: {selectedDate || 'Live (All Dates)'}</span>
+          <Clock size={14} color="#38bdf8" />
+          <span>Time Travel</span>
+          <span className="timeline-date-readout">{selectedDate || 'LIVE · ALL DATES'}</span>
         </div>
 
         <div className="timeline-slider-wrap">
@@ -484,7 +561,7 @@ export default function App() {
               <button
                 key={d}
                 type="button"
-                className={`date-chip ${selectedDate === d ? 'active' : ''}`}
+                className={`date-chip mono ${selectedDate === d ? 'active' : ''}`}
                 onClick={() => {
                   stopReplay();
                   setSelectedDate(d);
@@ -529,15 +606,15 @@ export default function App() {
         <div className="filter-group">
           <input
             className="input"
-            style={{ width: 210, padding: '4px 9px', fontSize: 12 }}
-            placeholder="Filter nodes by subject/value..."
+            style={{ width: 220, padding: '4px 9px', fontSize: 12 }}
+            placeholder="Filter nodes by subject/value/layer..."
             value={graphSearch}
             onChange={(e) => setGraphSearch(e.target.value)}
           />
           {selectedMemory && (
             <button
               type="button"
-              className="date-chip"
+              className="date-chip active mono"
               onClick={() => setSelectedMemory(null)}
             >
               Clear focus ({selectedMemory.id})
@@ -550,9 +627,15 @@ export default function App() {
         <section className="graph-pane">
           <div className="legend-overlay">
             <span className="legend-item"><span className="dot green" /> Current</span>
-            <span className="legend-item"><span className="dot grey" /> Historical</span>
             <span className="legend-item"><span className="dot amber" /> Stale Risk</span>
+            <span className="legend-item"><span className="dot grey" /> Historical</span>
             <span className="legend-item"><span className="dot red" /> Rejected</span>
+            <span style={{ opacity: 0.25 }}>|</span>
+            <span className="legend-item"><span className="edge-swatch" style={{ background: '#38bdf8' }} /> Replace</span>
+            <span className="legend-item"><span className="edge-swatch" style={{ background: '#a78bfa' }} /> Modify</span>
+            <span className="legend-item"><span className="edge-swatch" style={{ borderTop: '2px dashed #14b8a6', height: 0 }} /> Coexist</span>
+            <span className="legend-item"><span className="edge-swatch" style={{ borderTop: '2px dotted #ef4444', height: 0 }} /> Reject</span>
+            <span className="legend-item"><span className="edge-swatch" style={{ borderTop: '2px dashed #f59e0b', height: 0 }} /> Depends</span>
           </div>
 
           {nodes.length === 0 && (
@@ -583,7 +666,7 @@ export default function App() {
             fitView
             fitViewOptions={{ padding: 0.14 }}
           >
-            <Background color="#1e293b" gap={20} />
+            <Background color="#1e293b" gap={22} size={1.2} />
             <Controls />
             <MiniMap
               nodeColor={(n) => {
@@ -594,16 +677,18 @@ export default function App() {
                 if (d.stale_risk) return '#f59e0b';
                 return '#10b981';
               }}
-              style={{ background: '#0f172a', border: '1px solid #23314d' }}
+              maskColor="rgba(5, 8, 22, 0.72)"
+              style={{ background: '#0b1222', border: '1px solid rgba(148,163,184,0.18)', borderRadius: 10 }}
             />
           </ReactFlow>
 
           {selectedMemory && (
             <div className="inspector-drawer">
               <div className="card-header" style={{ marginBottom: 8 }}>
-                <strong>
-                  <History size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-                  {selectedMemory.id} · {selectedMemory.subject}.{selectedMemory.attribute}
+                <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <History size={14} color="#38bdf8" />
+                  <span className="mono">{selectedMemory.id}</span>
+                  <span>· {selectedMemory.subject}.{selectedMemory.attribute}</span>
                 </strong>
                 <button
                   className="btn"
@@ -618,25 +703,36 @@ export default function App() {
                 <span>Value: <strong style={{ color: '#f8fafc' }}>{selectedMemory.value}</strong></span>
                 <span>Layer: <strong>{LAYER_LABELS[selectedMemory.layer] || selectedMemory.layer}</strong></span>
                 <span>Context: <strong>{selectedMemory.context}</strong></span>
-                <span>Confidence: <strong>{Math.round((selectedMemory.confidence || 0) * 100)}%</strong></span>
-                <span>Valid: {selectedMemory.valid_from} → {selectedMemory.valid_to || 'present'}</span>
+                <span>Confidence: <strong className="mono">{Math.round((selectedMemory.confidence || 0) * 100)}%</strong></span>
+                <span>Valid: <span className="mono">{selectedMemory.valid_from} → {selectedMemory.valid_to || 'present'}</span></span>
               </div>
 
               {selectedMemory.depends_on?.length > 0 && (
-                <div style={{ fontSize: 12, marginBottom: 10, color: '#fbbf24' }}>
-                  Depends on: {selectedMemory.depends_on.join(', ')}
+                <div style={{ fontSize: 12, marginBottom: 10, color: '#fbbf24', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <span>Depends on:</span>
+                  {selectedMemory.depends_on.map((depId) => (
+                    <button
+                      key={depId}
+                      type="button"
+                      className="date-chip mono"
+                      style={{ padding: '2px 7px', fontSize: 10 }}
+                      onClick={() => focusNodeById(depId)}
+                    >
+                      {depId}
+                    </button>
+                  ))}
                 </div>
               )}
 
-              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6, color: '#cbd5e1' }}>
-                Provenance History
+              <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 6, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                Provenance Audit Trail ({(selectedMemory.provenance || []).length})
               </div>
               {(selectedMemory.provenance || []).map((p, idx) => (
                 <div className="prov-item" key={idx}>
                   <div style={{ fontWeight: 600 }}>
-                    {p.event} <span style={{ color: '#94a3b8' }}>({p.date} · {p.source})</span>
+                    {p.event} <span className="mono" style={{ color: '#94a3b8', fontSize: 10 }}>({p.date} · {p.source})</span>
                   </div>
-                  <div style={{ color: '#cbd5e1' }}>{p.note}</div>
+                  <div style={{ color: '#cbd5e1', marginTop: 2 }}>{p.note}</div>
                 </div>
               ))}
             </div>
@@ -644,28 +740,30 @@ export default function App() {
         </section>
 
         <aside className="sidebar">
-          <div className="sidebar-tabs">
-            <button
-              className={`tab-btn ${activeTab === 'add' ? 'active' : ''}`}
-              onClick={() => setActiveTab('add')}
-            >
-              Decisions ({decisions.length})
-            </button>
-            <button
-              className={`tab-btn ${activeTab === 'retrieve' ? 'active' : ''}`}
-              onClick={() => setActiveTab('retrieve')}
-            >
-              Retrieve
-            </button>
-            <button
-              className={`tab-btn ${activeTab === 'benchmark' ? 'active' : ''}`}
-              onClick={() => {
-                setActiveTab('benchmark');
-                if (!evalReport) handleRunEval();
-              }}
-            >
-              Benchmark (50)
-            </button>
+          <div className="sidebar-tabs-wrap">
+            <div className="sidebar-tabs">
+              <button
+                className={`tab-btn ${activeTab === 'add' ? 'active' : ''}`}
+                onClick={() => setActiveTab('add')}
+              >
+                Decisions ({decisions.length})
+              </button>
+              <button
+                className={`tab-btn ${activeTab === 'retrieve' ? 'active' : ''}`}
+                onClick={() => setActiveTab('retrieve')}
+              >
+                Retrieve
+              </button>
+              <button
+                className={`tab-btn ${activeTab === 'benchmark' ? 'active' : ''}`}
+                onClick={() => {
+                  setActiveTab('benchmark');
+                  if (!evalReport) handleRunEval();
+                }}
+              >
+                Benchmark (50)
+              </button>
+            </div>
           </div>
 
           <div className="sidebar-body">
@@ -747,7 +845,7 @@ export default function App() {
                   <div className="decision-card" key={dec.id}>
                     <div className="card-header">
                       <span className={`action-badge badge-${dec.action}`}>{dec.action}</span>
-                      <span style={{ fontSize: 11, color: '#94a3b8', display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                      <span className="mono" style={{ fontSize: 10.5, color: '#94a3b8', display: 'inline-flex', gap: 6, alignItems: 'center' }}>
                         {(dec.decided_by === 'pytorch_net' || dec.extractor === 'pytorch_nl_net') && (
                           <span className="decider-pill">
                             <Cpu size={10} style={{ verticalAlign: 'middle', marginRight: 3 }} />
@@ -762,9 +860,9 @@ export default function App() {
                     </div>
                     <div style={{ fontSize: 12, color: '#cbd5e1' }}>{dec.reason}</div>
                     <div className="meta-row">
-                      <span>Confidence: <strong>{Math.round((dec.confidence || 0) * 100)}%</strong></span>
+                      <span>Confidence: <strong className="mono">{Math.round((dec.confidence || 0) * 100)}%</strong></span>
                       <span>Source: <strong>{dec.source}</strong></span>
-                      <span>Parser: <strong>{dec.extractor}</strong></span>
+                      <span>Parser: <strong className="mono">{dec.extractor}</strong></span>
                       {dec.stale_risk_ids?.length > 0 && (
                         <span className="stale-tag">
                           <AlertTriangle size={11} /> Stale risk: {dec.stale_risk_ids.length} downstream
@@ -801,7 +899,7 @@ export default function App() {
                     </button>
                   </div>
                   <div style={{ fontSize: 11, color: '#94a3b8' }}>
-                    Active time filter: <strong>{selectedDate || 'Current (Live)'}</strong>
+                    Active time filter: <strong className="mono">{selectedDate || 'Current (Live)'}</strong>
                   </div>
                 </form>
 
@@ -809,18 +907,29 @@ export default function App() {
                   <div className="decision-card">
                     <div className="card-header">
                       <strong style={{ color: '#7dd3fc' }}>Agent Grounded Prompt Context</strong>
-                      <span style={{ fontSize: 11, color: '#94a3b8' }}>
-                        {contextPack.excluded_conflicts?.length || 0} stale/rejected excluded
-                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span style={{ fontSize: 10.5, color: '#94a3b8' }}>
+                          {contextPack.excluded_conflicts?.length || 0} excluded
+                        </span>
+                        <button
+                          type="button"
+                          className="date-chip"
+                          style={{ padding: '2px 8px', fontSize: 10.5, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                          onClick={handleCopyPrompt}
+                        >
+                          {copiedPrompt ? <><Check size={11} color="#34d399" /> Copied</> : <><Copy size={11} /> Copy Prompt</>}
+                        </button>
+                      </div>
                     </div>
                     <pre
+                      className="mono"
                       style={{
                         margin: 0,
                         whiteSpace: 'pre-wrap',
-                        fontSize: 11,
-                        lineHeight: 1.45,
+                        fontSize: 10.5,
+                        lineHeight: 1.5,
                         color: '#cbd5e1',
-                        background: '#090f1d',
+                        background: '#050914',
                         padding: 10,
                         borderRadius: 8,
                         border: '1px solid var(--border)',
@@ -834,24 +943,29 @@ export default function App() {
                 {retrieveResults.map((hit, idx) => {
                   const m = hit.memory;
                   return (
-                    <div className="decision-card" key={`${m.id}-${idx}`}>
+                    <div
+                      className="decision-card"
+                      key={`${m.id}-${idx}`}
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => focusNodeById(m.id)}
+                    >
                       <div className="card-header">
                         <strong>
                           #{idx + 1} · {m.subject}.{m.attribute} = {m.value}
                         </strong>
-                        <span className="date-chip active">score {hit.score.toFixed(3)}</span>
+                        <span className="date-chip active mono">score {hit.score.toFixed(3)}</span>
                       </div>
                       <div className="meta-row">
                         <span>Context: <strong>{m.context}</strong></span>
-                        <span>Conf: <strong>{Math.round(m.confidence * 100)}%</strong></span>
-                        <span>From: {m.valid_from}</span>
+                        <span>Conf: <strong className="mono">{Math.round(m.confidence * 100)}%</strong></span>
+                        <span>From: <span className="mono">{m.valid_from}</span></span>
                         {m.stale_risk && (
                           <span className="stale-tag">
                             <AlertTriangle size={11} /> Stale Risk
                           </span>
                         )}
                       </div>
-                      <div className="meta-row">
+                      <div className="meta-row mono" style={{ fontSize: 10.5 }}>
                         <span>rel={hit.breakdown.relevance}</span>
                         <span>ctx={hit.breakdown.context_match}</span>
                         <span>rec={hit.breakdown.recency}</span>
@@ -866,8 +980,8 @@ export default function App() {
                   <div className="decision-card">
                     <div className="card-header">
                       <strong style={{ color: '#c4b5fd' }}>PyTorch Multi-Layer Deep Neural Stack</strong>
-                      <span className="action-badge badge-MODIFY">
-                        {(modelInfo.total_neural_parameters || 0).toLocaleString()} params · {modelInfo.total_neural_layers || 0} layers
+                      <span className="action-badge badge-MODIFY mono">
+                        {(modelInfo.total_neural_parameters || 0).toLocaleString()} params · {modelInfo.total_neural_layers || 0}L
                       </span>
                     </div>
                     <div style={{ fontSize: 12, color: '#cbd5e1' }}>
@@ -876,16 +990,16 @@ export default function App() {
                     {modelInfo.torch_nl_model && (
                       <div className="meta-row">
                         <span>MemoryNLNet ({modelInfo.torch_nl_model.num_layers} layers, {(modelInfo.torch_nl_model.trainable_parameters || 0).toLocaleString()} params):</span>
-                        <span>Attr: <strong>{Math.round((modelInfo.torch_nl_model.attribute_test_accuracy || 0) * 100)}%</strong></span>
-                        <span>Ctx: <strong>{Math.round((modelInfo.torch_nl_model.context_test_accuracy || 0) * 100)}%</strong></span>
-                        <span>Intent: <strong>{Math.round((modelInfo.torch_nl_model.intent_test_accuracy || 0) * 100)}%</strong></span>
+                        <span>Attr: <strong className="mono">{Math.round((modelInfo.torch_nl_model.attribute_test_accuracy || 0) * 100)}%</strong></span>
+                        <span>Ctx: <strong className="mono">{Math.round((modelInfo.torch_nl_model.context_test_accuracy || 0) * 100)}%</strong></span>
+                        <span>Intent: <strong className="mono">{Math.round((modelInfo.torch_nl_model.intent_test_accuracy || 0) * 100)}%</strong></span>
                       </div>
                     )}
                     {modelInfo.torch_conflict_model && (
                       <div className="meta-row">
                         <span>MemoryConflictNet ({modelInfo.torch_conflict_model.num_layers} layers, {(modelInfo.torch_conflict_model.trainable_parameters || 0).toLocaleString()} params):</span>
-                        <span>Test Acc: <strong>{Math.round((modelInfo.torch_conflict_model.test_accuracy || 0) * 100)}%</strong></span>
-                        <span>Macro F1: <strong>{modelInfo.torch_conflict_model.test_macro_f1}</strong></span>
+                        <span>Test Acc: <strong className="mono">{Math.round((modelInfo.torch_conflict_model.test_accuracy || 0) * 100)}%</strong></span>
+                        <span>Macro F1: <strong className="mono">{modelInfo.torch_conflict_model.test_macro_f1}</strong></span>
                       </div>
                     )}
                     {modelInfo.local_ml_model?.model_comparison && (
@@ -902,9 +1016,9 @@ export default function App() {
                           {modelInfo.local_ml_model.model_comparison.map((row) => (
                             <tr key={row.model}>
                               <td>{row.model}</td>
-                              <td>{(row.train_accuracy * 100).toFixed(1)}%</td>
-                              <td style={{ color: '#34d399', fontWeight: 700 }}>{(row.test_accuracy * 100).toFixed(1)}%</td>
-                              <td>{row.test_macro_f1}</td>
+                              <td className="mono">{(row.train_accuracy * 100).toFixed(1)}%</td>
+                              <td className="mono" style={{ color: '#34d399', fontWeight: 700 }}>{(row.test_accuracy * 100).toFixed(1)}%</td>
+                              <td className="mono">{row.test_macro_f1}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -929,7 +1043,7 @@ export default function App() {
                       <div style={{ marginTop: 6 }}>
                         <div className="meta-row" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
                           <span>Naive Keyword Baseline</span>
-                          <strong>{evalReport.naive_pass}/{evalReport.total_cases} ({evalReport.naive_accuracy}%)</strong>
+                          <strong className="mono">{evalReport.naive_pass}/{evalReport.total_cases} ({evalReport.naive_accuracy}%)</strong>
                         </div>
                         <div className="bar-track">
                           <div className="bar-fill-naive" style={{ width: `${evalReport.naive_accuracy}%` }} />
@@ -939,7 +1053,7 @@ export default function App() {
                       <div style={{ marginTop: 6 }}>
                         <div className="meta-row" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
                           <span style={{ color: '#7dd3fc' }}>TF-IDF Cosine RAG Baseline</span>
-                          <strong style={{ color: '#7dd3fc' }}>{evalReport.tfidf_rag_pass}/{evalReport.total_cases} ({evalReport.tfidf_rag_accuracy}%)</strong>
+                          <strong className="mono" style={{ color: '#7dd3fc' }}>{evalReport.tfidf_rag_pass}/{evalReport.total_cases} ({evalReport.tfidf_rag_accuracy}%)</strong>
                         </div>
                         <div className="bar-track">
                           <div className="bar-fill-tfidf" style={{ width: `${evalReport.tfidf_rag_accuracy}%` }} />
@@ -949,7 +1063,7 @@ export default function App() {
                       <div style={{ marginTop: 6 }}>
                         <div className="meta-row" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
                           <span style={{ color: '#34d399', fontWeight: 600 }}>MemoryMesh (Ours)</span>
-                          <strong style={{ color: '#34d399' }}>{evalReport.mesh_pass}/{evalReport.total_cases} ({evalReport.mesh_accuracy}%)</strong>
+                          <strong className="mono" style={{ color: '#34d399' }}>{evalReport.mesh_pass}/{evalReport.total_cases} ({evalReport.mesh_accuracy}%)</strong>
                         </div>
                         <div className="bar-track">
                           <div className="bar-fill-mesh" style={{ width: `${evalReport.mesh_accuracy}%` }} />
@@ -958,7 +1072,7 @@ export default function App() {
 
                       {evalReport.ood_ml_evaluation && (
                         <div className="meta-row" style={{ marginTop: 8 }}>
-                          <span>Unseen OOD PyTorch Conflict Set: <strong>{evalReport.ood_ml_evaluation.correct}/{evalReport.ood_ml_evaluation.total_pairs} ({evalReport.ood_ml_evaluation.accuracy}%, F1={evalReport.ood_ml_evaluation.macro_f1})</strong></span>
+                          <span>Unseen OOD PyTorch Conflict Set: <strong className="mono">{evalReport.ood_ml_evaluation.correct}/{evalReport.ood_ml_evaluation.total_pairs} ({evalReport.ood_ml_evaluation.accuracy}%, F1={evalReport.ood_ml_evaluation.macro_f1})</strong></span>
                         </div>
                       )}
                     </>
@@ -982,9 +1096,9 @@ export default function App() {
                         {Object.entries(evalReport.categories || {}).map(([cat, st]) => (
                           <tr key={cat}>
                             <td>{cat}</td>
-                            <td style={{ color: '#fbbf24' }}>{st.naive_pass}/{st.total}</td>
-                            <td style={{ color: '#7dd3fc' }}>{st.tfidf_pass}/{st.total}</td>
-                            <td style={{ color: '#34d399', fontWeight: 700 }}>{st.mesh_pass}/{st.total}</td>
+                            <td className="mono" style={{ color: '#fbbf24' }}>{st.naive_pass}/{st.total}</td>
+                            <td className="mono" style={{ color: '#7dd3fc' }}>{st.tfidf_pass}/{st.total}</td>
+                            <td className="mono" style={{ color: '#34d399', fontWeight: 700 }}>{st.mesh_pass}/{st.total}</td>
                           </tr>
                         ))}
                       </tbody>
